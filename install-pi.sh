@@ -16,8 +16,9 @@ export XDG_RUNTIME_DIR
 
 if [ "${1:-}" = --remove ]; then
   systemctl --user disable --now ambient-bongos
-  echo "Stopped. It no longer starts by itself. What is left of it: $to, $unit, $rule,"
-  echo "and that your services run without a login, which ends with: sudo loginctl disable-linger $me"
+  echo "Stopped. It no longer starts by itself. What is left of it: $to, $unit, $rule;"
+  echo "that your services run without a login, which ends with: sudo loginctl disable-linger $me"
+  echo "and, if you were not in it before, that you are in the group audio: sudo gpasswd -d $me audio"
   exit
 fi
 
@@ -25,6 +26,7 @@ for program in python3 node aplay; do
   command -v $program >/dev/null || { sudo apt-get update; sudo apt-get install -y python3 nodejs alsa-utils; break; }
 done
 [ "$(node -p 'parseInt(process.versions.node)')" -ge 18 ] || { echo "It needs node 18 or later; this is $(node --version)."; exit 1; }
+python3 "$here/bongos.py" --play "$@" --port 0 --try                   # it says so if it cannot start like this, before the one that is running is ended
 
 sudo loginctl enable-linger "$me"                                      # it starts with the Pi, not with a login
 tries=0
@@ -32,7 +34,7 @@ until [ -e "$XDG_RUNTIME_DIR/bus" ] || [ $tries -ge 20 ]; do tries=$((tries + 1)
 systemctl --user stop ambient-bongos 2>/dev/null || true
 mkdir -p "$to" "$(dirname "$unit")"
 cp -R "$here/bongos.py" "$here/package.json" "$here/piece" "$here/page" "$to/"         # package.json: without it, node 18 cannot read piece/
-python3 "$to/bongos.py" --play "$@" --try                              # it says so if it cannot start like this
+python3 "$to/bongos.py" --play "$@" --try                              # and whether its port is free
 
 # everybody may read the adapter
 echo 'KERNEL=="hidraw*", KERNELS=="0003:0079:1846.*", MODE="0444"' | sudo tee "$rule" >/dev/null

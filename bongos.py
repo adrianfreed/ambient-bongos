@@ -64,6 +64,7 @@ def say(*what):
 
 # ---- other programs, and this one's parts ---------------------------------------------------------------------------------------------
 CHILDREN = []
+ENDING = threading.Lock()                               # held from the moment on when all of it ends
 
 
 def start(command, **how):
@@ -85,10 +86,11 @@ def end(p):
 
 
 def stop(status):
-    """All of it ends, and what it has started."""
-    for p in list(CHILDREN):
-        end(p)
-    os._exit(status)
+    """All of it ends, and what it has started. Whoever says so second need not: it goes on ending."""
+    if ENDING.acquire(blocking=False):
+        for p in list(CHILDREN):
+            end(p)
+        os._exit(status)
 
 
 def beside(part, *args, **more):
@@ -481,6 +483,8 @@ def play(hub, device=None, aplay='aplay', again_s=3, buffer_ms=BUFFER_MS):
                 if loudspeaker() != on:
                     why = 'there is a better loudspeaker'
                     break
+        if ENDING.locked():
+            return
         with hub.lock:
             hub.player = None
             os.close(orders_in)
@@ -495,8 +499,10 @@ def keep_open(hub, url):
     """The page in a Chrome of its own, which lets it sound without a click. Whenever it is gone, crashed or closed, Chrome starts again."""
     folder = os.path.expanduser('~/Library/Application Support/ambient-bongos/chrome')
     start(['/usr/bin/caffeinate', '-di', '-w', str(os.getpid())])      # as long as this program runs, neither the display nor the Mac goes to sleep
-    while start(['/usr/bin/pkill', '-f', '--', re.escape('--user-data-dir=' + folder)]).wait() == 0:
-        time.sleep(0.5)                                 # one was left over, from a program that was killed: its page would play too
+    for i in range(30):                                 # one may be left over, from a program that was killed: its page would play too
+        if start(['/usr/bin/pkill', '-KILL' if i >= 10 else '-TERM', '-f', '--', re.escape('--user-data-dir=' + folder)]).wait():
+            break                                       # there is none, or none any more
+        time.sleep(END_S / 10)
     while True:
         chrome = start([CHROME, '--user-data-dir=' + folder, '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--no-default-browser-check', '--hide-crash-restore-bubble', '--app=' + url + '?go'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -539,7 +545,8 @@ def main():
         sys.exit('port %d: %s. Is this program running already?' % (a.port, e.strerror))
     if a.only:
         return
-    signal.signal(signal.SIGTERM, lambda *_: stop(0))
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, lambda *_: stop(0))
     server.daemon_threads = True
     beside(read_mac if sys.platform == 'darwin' else read_linux, Bongos(hub.tell, osc_to(host, int(port)) if a.osc else None))
     if a.play is not None:
@@ -548,10 +555,7 @@ def main():
     say('the page: ' + url)
     if a.open:
         beside(keep_open, hub, url)
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        stop(0)
+    server.serve_forever()
 
 
 if __name__ == '__main__':

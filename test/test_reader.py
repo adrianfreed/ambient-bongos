@@ -297,7 +297,7 @@ class Page(unittest.TestCase):
             kill = terminate
 
             def wait(self, *_):
-                return int(self.command[0] == '/usr/bin/pkill' and len(started) > 3)          # 0: there was one, twice; 1: there is none
+                return int(self.command[0] == '/usr/bin/pkill' and len(started) > 12)         # 0: there was one, eleven times; 1: there is none
 
         def until(there):
             for _ in range(300):
@@ -307,23 +307,24 @@ class Page(unittest.TestCase):
             self.fail(started)
         started = []
         bongos.start, bongos.CHROME = lambda command, **_: started.append(Program(command)) or started[-1], '/nowhere/chrome'      # for good: its thread goes on
-        bongos.OPEN_S, bongos.GONE_S = 0.5, 0.5
+        bongos.OPEN_S, bongos.GONE_S, bongos.END_S = 0.5, 0.5, 0.1
         self.hub.join()                                     # somebody's own tab is not the one that plays by itself
         threading.Thread(target=bongos.keep_open, args=[self.hub, 'http://127.0.0.1:1/'], daemon=True).start()
-        until(lambda: len(started) == 6)                    # caffeinate; the end of a Chrome from before; Chrome, and Chrome again: the page has not come
-        self.assertEqual((started[0].command[-1], [p.command[0] for p in started[1:]]), (str(os.getpid()), ['/usr/bin/pkill'] * 3 + [bongos.CHROME] * 2))
-        self.assertTrue(any(re.fullmatch(started[1].command[-1], word) for word in started[4].command), 'it would end another Chrome, or none')
-        self.assertEqual((started[4].ended, started[5].ended, started[5].command[-1]), (True, False, '--app=http://127.0.0.1:1/?go'))
-        self.assertIn('--autoplay-policy=no-user-gesture-required', started[5].command)
+        until(lambda: len(started) == 15)                   # caffeinate; the end of a Chrome from before; Chrome, and Chrome again: the page has not come
+        self.assertEqual((started[0].command[-1], [p.command[0] for p in started[1:]]), (str(os.getpid()), ['/usr/bin/pkill'] * 12 + [bongos.CHROME] * 2))
+        self.assertEqual([p.command[1] for p in started[1:13]], ['-TERM'] * 10 + ['-KILL'] * 2)
+        self.assertTrue(any(re.fullmatch(started[1].command[-1], word) for word in started[13].command), 'it would end another Chrome, or none')
+        self.assertEqual((started[13].ended, started[14].ended, started[14].command[-1]), (True, False, '--app=http://127.0.0.1:1/?go'))
+        self.assertIn('--autoplay-policy=no-user-gesture-required', started[14].command)
         c = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=5)
         c.request('GET', '/events?go')
         r = c.getresponse()
         r.readline()
         time.sleep(1.2)
-        self.assertEqual(len(started), 6, 'it is there')
+        self.assertEqual(len(started), 15, 'it is there')
         r.close()
         c.close()
-        until(lambda: self.hub.tell({'mic': [0, 9]}) or len(started) == 7)        # it has gone, and comes again
+        until(lambda: self.hub.tell({'mic': [0, 9]}) or len(started) == 16)       # it has gone, and comes again
 
     def test_a_page_that_does_not_keep_up_is_let_go(self):
         slow, quick = self.hub.join(), self.hub.join()

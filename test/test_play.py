@@ -49,28 +49,36 @@ class Play(unittest.TestCase):
         time.sleep(max(0, began + seconds - time.monotonic()))
         with open(path + '.times') as f:
             starts = [float(x) for x in f]
+        with open(path + '.late') as f:
+            self.late = 1000 * float(f.read())
         with open(path + '.pid') as f:
             os.kill(int(f.read()), signal.SIGTERM)                  # the loudspeaker goes
         return sound(path), [(t - starts[0]) * bongos.RATE for t in at], starts
+
+    def never_dry(self, starts):
+        if len(starts) > 1 and self.late > 10:
+            self.skipTest('this computer wakes its programs up to %.0f ms too late: nothing can be said here about how steadily it plays' % self.late)
+        self.assertEqual(len(starts), 1, 'it ran dry, and the computer was never more than %.0f ms late' % self.late)
 
     def first(self, a):
         return next(i for i, x in enumerate(a) if x)
 
     def test_a_strike_is_heard_soon(self):
-        quiet, _, _ = self.run_for('quiet', 3)
+        quiet, _, starts = self.run_for('quiet', 3)
+        self.never_dry(starts)
         self.hub = bongos.Hub()
         struck, at, starts = self.run_for('struck', 3, [2])
+        self.never_dry(starts)
         a, b = self.first(quiet), self.first(struck)
         same = next(i for i in range(min(len(quiet) - a, len(struck) - b)) if quiet[a + i] != struck[b + i])
         late = ((b + same) / 2 - at[0]) / bongos.RATE
         print('a strike is heard %.0f ms after its report, of which %d ms wait in the loudspeaker\'s buffer' % (1000 * late, bongos.BUFFER_MS), file=sys.stderr)
         self.assertGreater(late, bongos.BUFFER_MS / 1000 * 0.8)
         self.assertLess(late, 0.08)
-        self.assertEqual(len(starts), 1, 'it ran dry')
 
     def test_it_keeps_up_with_hard_playing(self):
         played, _, starts = self.run_for('hard', 8, [i / 12 for i in range(90)])
-        self.assertEqual(len(starts), 1, 'it ran dry')
+        self.never_dry(starts)
         self.assertGreater(max(map(abs, played)), 8000)
         self.assertGreater(len(played) / 2 / bongos.RATE, 7.9)
 
@@ -110,18 +118,23 @@ class Play(unittest.TestCase):
         self.assertTrue(any(s.startswith('the sound hangs') for s in self.said), self.said)
 
     def test_it_leaves_nothing_behind(self):
-        p = subprocess.Popen([sys.executable, os.path.join(HERE, 'fake.py'), '1', '2', '--play', '--port', '0'], stderr=subprocess.PIPE, text=True, env={**os.environ, 'SPEAKER_OUT': os.path.join(self.dir, 'left')})
-        while 'playing on' not in p.stderr.readline():
-            pass
-        self.until(lambda: os.path.exists(os.path.join(self.dir, 'left.times')) and os.path.getsize(os.path.join(self.dir, 'left.times')))
-        children = subprocess.run(['pgrep', '-P', str(p.pid)], capture_output=True, text=True).stdout.split()
-        self.assertEqual(len(children), 2)
-        p.terminate()
-        self.assertEqual(p.wait(5), 0)
-        for pid in children:
-            with self.assertRaises(ProcessLookupError):
-                os.kill(int(pid), 0)
-        p.stderr.close()
+        for name, signals in (('asked', [signal.SIGTERM]), ('twice', [signal.SIGINT, signal.SIGINT, signal.SIGTERM])):
+            out = os.path.join(self.dir, name)
+            p = subprocess.Popen([sys.executable, os.path.join(HERE, 'fake.py'), '1', '2', '--play', '--port', '0'], stderr=subprocess.PIPE, text=True, env={**os.environ, 'SPEAKER_OUT': out})
+            while 'playing on' not in p.stderr.readline():
+                pass
+            self.until(lambda: os.path.exists(out + '.times') and os.path.getsize(out + '.times'))
+            children = subprocess.run(['pgrep', '-P', str(p.pid)], capture_output=True, text=True).stdout.split()
+            self.assertEqual(len(children), 2)
+            for s in signals:
+                p.send_signal(s)
+                time.sleep(0.01)
+            self.assertEqual(p.wait(5), 0)
+            for pid in children:
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pid), 0)
+            self.assertNotRegex(p.stderr.read(), 'the sound|Traceback')         # it was asked to: nothing went wrong
+            p.stderr.close()
 
 
 if __name__ == '__main__':

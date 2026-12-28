@@ -6,6 +6,7 @@ each check a copy with nothing changed, on which it must not fail.
 The copies stay in the computer's folder for temporary files. Copyright (c) 2026 Adrian Freed. MIT licence, see LICENSE."""
 import concurrent.futures
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -74,8 +75,9 @@ BREAKS = [
     ('reader', 'it goes on without one of its parts', 'bongos.py', 'say(traceback.format_exc())\n        stop(1)', 'say(traceback.format_exc())'),
     ('reader', 'nor when the disk is full', 'bongos.py', 'say(traceback.format_exc())', 'traceback.print_exc()'),
     ('reader', 'it waits for ever for one that does not end', 'bongos.py', 'return p.wait(END_S)', 'return p.wait()'),
-    ('reader', 'a Chrome from before plays too', 'bongos.py', "re.escape('--user-data-dir=' + folder)]).wait() == 0", "re.escape('--user-data-dir=' + folder)]).wait() == 9"),
-    ('reader', 'what it has started goes on', 'bongos.py', '    for p in list(CHILDREN):\n        end(p)\n    os._exit(status)', '    os._exit(status)'),
+    ('reader', 'a Chrome from before plays too', 'bongos.py', "    for i in range(30):", "    for i in []:"),
+    ('reader', 'a Chrome from before that hangs is waited for', 'bongos.py', "'-KILL' if i >= 10 else '-TERM'", "'-TERM'"),
+    ('reader', 'what it has started goes on', 'bongos.py', '        for p in list(CHILDREN):\n            end(p)\n        os._exit(status)', '        os._exit(status)'),
     ('reader', 'the bongos wait for a name', 'bongos.py', '            if to:\n                udp.sendto(osc_bundle(*what), to[0])', '            udp.sendto(osc_bundle(*what), (socket.gethostbyname(host), port))'),
     ('reader', 'it listens for ever to one who sends for ever', 'bongos.py', '0 <= n < 1000', 'n < 1000'),
     ('reader', 'it waits for ever for one who says nothing', 'bongos.py', '        timeout = 30 ', '        timeout = None '),
@@ -90,11 +92,15 @@ BREAKS = [
     ('play', 'on another loudspeaker it begins at the beginning', 'bongos.py', "'to': now['seconds']", "'to': 0"),
     ('play', 'on another loudspeaker it is as loud as at first', 'bongos.py', "'volume': now['volume'], 'to'", "'volume': 0.7, 'to'"),
     ('play', 'it ends, and its sound goes on', 'bongos.py', 'lambda *_: stop(0))', 'lambda *_: os._exit(0))'),
+    ('play', 'asked to end, it says that something went wrong', 'bongos.py', '        if ENDING.locked():\n            return\n', ''),
+    ('play', 'asked twice, it stumbles', 'bongos.py', 'for s in (signal.SIGTERM, signal.SIGINT):', 'for s in (signal.SIGTERM,):'),
     ('install', 'the Pi starts it at a login only', 'install-pi.sh', 'loginctl enable-linger', 'loginctl show-user'),
     ('install', 'the adapter stays closed to the user', 'install-pi.sh', 'MODE="0444"', 'MODE="0400"'),
     ('install', 'what is said after the name is lost', 'install-pi.sh', '--play$more', '--play'),
     ('install', 'an old node cannot read it', 'install-pi.sh', '"$here/package.json" ', ''),
-    ('install', 'a wrong option is found out later', 'install-pi.sh', 'python3 "$to/bongos.py" --play "$@" --try', ':'),      # and never without --try alone: it would start
+    ('install', 'a wrong option is found out too late', 'install-pi.sh', 'python3 "$here/bongos.py" --play "$@" --port 0 --try', ':'),     # never by leaving out --try alone: then it would start
+    ('install', 'a port in use is found out later', 'install-pi.sh', 'python3 "$to/bongos.py" --play "$@" --try', ':'),
+    ('install', 'a wrong option ends the one that is running', 'install-mac.sh', '"$python" "$here/bongos.py" --open "$@" --port 0 --try', ':'),
     ('install', 'a node of one\'s own is not found', 'install-pi.sh', 'PATH=$(dirname "$(command -v node)"):', 'PATH='),
     ('install', 'nothing is said about the group', 'install-pi.sh', 'echo "You were not in the group audio', ': "You were not in the group audio'),
 ]
@@ -131,7 +137,9 @@ def one(command, what, *change):
     to = copy(*change)
     if not to:
         return what + ': NOT BROKEN, its text is not there once'
-    p = subprocess.Popen([c.replace('{}', to) for c in command], cwd=to, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    said = os.path.join(to, '..', 'said.txt')
+    with open(said, 'w') as f:
+        p = subprocess.Popen([c.replace('{}', to) for c in command], cwd=to, stdout=f, stderr=f, start_new_session=True)
     try:
         failed = p.wait(LIMIT_S)
     except subprocess.TimeoutExpired:
@@ -140,9 +148,10 @@ def one(command, what, *change):
         os.killpg(p.pid, signal.SIGKILL)        # what a broken copy leaves running
     except OSError:
         pass
-    if not what:
-        return 'IT FAILS AS IT IS: ' + ' '.join(command) if failed else ''
-    return '' if failed else what + ': NOT NOTICED'
+    if what:
+        return '' if failed else what + ': NOT NOTICED'
+    with open(said) as f:
+        return 'IT FAILS AS IT IS: ' + ' '.join(command) + ''.join('\n    ' + line.rstrip() for line in f if re.search('FAIL|not ok|Error', line)) if failed else ''
 
 
 if sys.argv[1:2] == ['--page']:

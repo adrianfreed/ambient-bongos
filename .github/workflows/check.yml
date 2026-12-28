@@ -21,10 +21,13 @@ jobs:
       - run: apt-get update && apt-get install -y --no-install-recommends python3 nodejs alsa-utils procps
       - uses: actions/checkout@v7
       - run: node --version; python3 --version; aplay --version
-      - run: sh test/all.sh
+      - run: sh test/all.sh 2>&1 | tee all.txt
+        shell: bash
+      - name: how late a strike is heard has been measured, and not been skipped
+        run: grep 'a strike is heard' all.txt
       - name: aplay itself takes the sound as it is given
         run: |
-          (timeout -s INT 12 python3 bongos.py --play null 2>&1 || true) | tee said.txt
+          (timeout --foreground -s INT 12 python3 bongos.py --play null 2>&1 || true) | tee said.txt
           grep 'playing on null' said.txt
           ! grep -E 'the sound (has stopped|hangs)' said.txt
       - name: how fast it computes here
@@ -61,18 +64,20 @@ jobs:
           journalctl --no-pager -o cat --user-unit ambient-bongos | tee said.txt
           grep 'bongos: set 1, set 2, set 3' said.txt
           grep 'bongos: ' said.txt | tail -n 1 | grep 'bongos: none'
-      - name: a sound card is plugged in, a made-up one, and the user's services start as they do with the computer
+      - name: with PipeWire, as a desktop has it, it plays there and does not break off, and it starts with the computer
         run: |
-          sudo modprobe snd-aloop || { sudo apt-get update; sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe snd-aloop; }
-          cat /proc/asound/cards
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          sudo apt-get update
+          sudo apt-get install -y pipewire-alsa pipewire-pulse wireplumber pulseaudio-utils
           sudo systemctl restart "user@$(id -u)"
-          sleep 6
-          (timeout 2 curl -sN http://127.0.0.1:8090/events || true) | grep -m 1 '"going":true'
-          sudo arecord -q -D plughw:CARD=Loopback,DEV=1 -f S16_LE -c 2 -r 48000 -d 5 heard.wav
-          python3 -c 'import array, wave; a = array.array("h", wave.open("heard.wav").readframes(1 << 30)); print("frames %d, loudest %d" % (len(a) // 2, max(map(abs, a)))); assert max(map(abs, a)) > 300'
-          journalctl --no-pager -o cat --user-unit ambient-bongos | tail -n 5 | tee said.txt
-          tail -n 1 said.txt | grep 'a page has gone'
-          grep 'playing on plughw:CARD=Loopback' said.txt
+          sleep 8
+          systemctl --user is-active ambient-bongos
+          pactl list short sinks
+          timeout 5 parec -d @DEFAULT_MONITOR@ --format=s16le --rate=48000 --channels=2 >heard.raw || true
+          python3 -c 'import array; a = array.array("h", open("heard.raw", "rb").read()); print("%.1f s, loudest %d" % (len(a) / 96000, max(map(abs, a)))); assert len(a) > 300000 and max(map(abs, a)) > 300'
+          sleep 10
+          journalctl --no-pager -o cat --user-unit ambient-bongos | tail -n 3 | tee said.txt
+          tail -n 1 said.txt | grep 'playing on default'
       - name: and it can be ended
         run: |
           ./install-pi.sh --remove
@@ -118,5 +123,6 @@ jobs:
           sleep 3
           curl -sf http://127.0.0.1:8090/ | grep '<title>Ambient bongos'
           ./install-mac.sh --remove
+          sleep 5
           if pgrep -fl 'ambient-bongos/'; then exit 1; fi
           ! curl -s http://127.0.0.1:8090/

@@ -26,10 +26,11 @@ if [ "${1:-}" = --remove ]; then
 fi
 
 python=$(command -v python3) || { echo "It needs python3: xcode-select --install"; exit 1; }
+"$python" "$here/bongos.py" --open "$@" --port 0 --try         # it says so if it cannot start like this, before the one that is running is ended
 halt
 mkdir -p "$to/program" "$HOME/Library/LaunchAgents"
 cp -R "$here/bongos.py" "$here/piece" "$here/page" "$to/program/"
-"$python" "$to/program/bongos.py" --open "$@" --try            # it says so if it cannot start like this
+"$python" "$to/program/bongos.py" --open "$@" --try            # and whether its port is free
 "$python" - "$list" "$name" "$to" "$python" "$@" <<'PY'
 import plistlib
 import sys
