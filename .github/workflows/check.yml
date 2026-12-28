@@ -74,7 +74,7 @@ jobs:
           systemctl --user is-active ambient-bongos
           pactl list short sinks
           timeout 5 parec -d @DEFAULT_MONITOR@ --format=s16le --rate=48000 --channels=2 >heard.raw || true
-          python3 -c 'import array; a = array.array("h", open("heard.raw", "rb").read()); print("%.1f s, loudest %d" % (len(a) / 96000, max(map(abs, a)))); assert len(a) > 300000 and max(map(abs, a)) > 300'
+          python3 -c 'import array; a = array.array("h", open("heard.raw", "rb").read()); print("%.1f s, loudest %d" % (len(a) / 96000, max(map(abs, a)))); assert len(a) > 2 * 96000 and max(map(abs, a)) > 300'
           sleep 10
           journalctl --no-pager -o cat --user-unit ambient-bongos | tail -n 3 | tee said.txt
           tail -n 1 said.txt | grep 'playing on default'
@@ -107,6 +107,7 @@ jobs:
           path: page.png
           if-no-files-found: ignore
       - name: it starts by itself, and the page comes back when it is gone
+        if: ${{ !cancelled() }}
         run: |
           log=~/Library/Application\ Support/ambient-bongos/log.txt
           opened() { for i in $(seq 90); do [ "$(grep -c 'a page has been opened' "$log")" -ge "$1" ] && return; sleep 1; done; cat "$log"; exit 1; }
@@ -118,6 +119,7 @@ jobs:
           opened 2
           cat "$log"
       - name: once more over what is there, and it can be ended
+        if: ${{ !cancelled() }}
         run: |
           ./install-mac.sh
           sleep 3

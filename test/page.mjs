@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 const [devtools, ...opts] = process.argv.slice(2), picture = opts.includes('--picture') && opts[opts.indexOf('--picture') + 1], wait = ms => new Promise(r => setTimeout(r, ms));
+const LIT = 15;      // of 255: how much a half changes at least when it lights up; measured on 2026-12-28: 56 to 64 at once, 36 where drawing is slow, 0 for a half that is not lit
 let bad = 0, checks = 0; const check = (ok, what) => { checks++; if (!ok) bad++; console.log((ok ? 'ok    ' : 'FAIL  ') + what); };
 const port = await new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }), url = `http://127.0.0.1:${port}/`;
 let server; const serve = async (...a) => {
@@ -45,8 +46,8 @@ try {
   let s = await state(); check(s.runs.every(r => !r) && s.pull === 0.4 && /major|minor/.test(await text('#chord')), `nobody plays: no runs, at rest near D major (${s.pull}, ${s.chord})`);
   await strike(0, 1, 3); s = await state(); check(s.front[0] > 0.1 && !s.back[0] && s.runs[0] === 'up' && s.pull < 0, `three clicks on the left drum's front half: a run up, and B minor pulls (${s.runs[0]}, ${s.pull.toFixed(2)})`);
   await strike(0, 2, 4); s = await state(); check(s.back[2] > 0.1 && !s.front[2] && s.runs[2] === 'down' && s.pull > 0, `four on the right drum's back half: a run down, and D major pulls (${s.runs[2]}, ${s.pull.toFixed(2)})`);
-  { const at = await Promise.all([0, 1, 2, 3].map(i => half(0, i))), [lf, ln, rf, rn] = at, lit = []; for (const [x, y] of at) { let most = 0; for (let k = 0; k < 4 && most <= 40; k++) { await wait(500); const calm = await pixel(x, y); await click(x, y); most = Math.max(most, calm[2] - (await pixel(x, y))[2]); } lit.push(most); }      // the light is out after 0.3 s: a busy computer may miss it once
-    check(lf[0] < rf[0] - 50 && ln[0] < rn[0] - 50 && lf[1] < ln[1] - 5 && rf[1] < rn[1] - 5 && lit.every(d => d > 40), `left is left, near is in front, and the half under the mouse lights up (${lit})`); }
+  { const at = await Promise.all([0, 1, 2, 3].map(i => half(0, i))), [lf, ln, rf, rn] = at, lit = []; for (const [x, y] of at) { let most = 0; for (let k = 0; k < 4 && most <= LIT; k++) { await wait(500); const calm = await pixel(x, y); await click(x, y); most = Math.max(most, calm[2] - (await pixel(x, y))[2]); } lit.push(most); }      // it fades within 0.3 s: a busy computer may miss it once
+    check(lf[0] < rf[0] - 50 && ln[0] < rn[0] - 50 && lf[1] < ln[1] - 5 && rf[1] < rn[1] - 5 && lit.every(d => d > LIT), `left is left, near is in front, and the half under the mouse lights up (${lit})`); }
   { const [x, y, w, h] = await box('#drums'), drag = async (a, b) => { await mouse('mousePressed', a, b); for (let i = 1; i < 9; i++) await mouse('mouseMoved', a + 15 * i, b); await mouse('mouseReleased', a + 120, b, 0); await wait(300); }, before = await half(0, 1), front = (await state()).front[0];
     await drag(...before); const same = await half(0, 1); await drag(x + w * 0.06, y + h * 0.9); const turned = await half(0, 1); check(Math.hypot(same[0] - before[0], same[1] - before[1]) < 0.5 && Math.hypot(turned[0] - before[0], turned[1] - before[1]) > 20 && (await state()).front[0] > front, 'dragged from a drum it is a strike, beside the drums it turns the view'); }
   await press('#at', 0.5); await wait(400); s = await state(); check(Math.abs(s.seconds - 450) < 12 && /^7:[23]\d \/ 15:00$/.test(await text('#t')), `the time line, pressed in the middle: ${await text('#t')}`);
