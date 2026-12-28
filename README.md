@@ -1,7 +1,9 @@
 # Ambient bongos
 
 An ambient piece of 15 minutes that goes round and round, and Donkey Kong bongos that play into it, one set or many. It is made for an
-installation: on a Mac or a Raspberry Pi it starts by itself.
+installation: on a Mac or a Raspberry Pi it starts by itself. 
+
+The first installation itself was conceived and planned by Rachel Heleva for the Oakland MADE.
 
 ![The page, with four sets of bongos](docs/page.jpg)
 
@@ -95,7 +97,7 @@ sends. `piece/score.js` decides which notes when, `piece/sound.js` computes how 
 `sh test/all.sh` checks it, with recorded and with made-up bongos. GitHub does the same after every change, on macOS and on Debian 12 and 13
 for 64-bit Arm, which Raspberry Pi OS is made from, and runs both installers, the Pi's on Ubuntu.
 
-Not tried yet: this version with a real adapter (it was written from the recordings), two adapters at once, and a real Raspberry Pi. What a Pi
+It was tested on the Mac. It hasn't been tested yet with two adapters at once, or on a  Raspberry Pi or linux host. What a Pi
 has to do: a second of sound takes 0.30 billion instructions with nobody playing, and 0.65 billion with four sets struck 40 times a second as hard
 as can be (counted on an Apple M5 with node 25; `test/render.mjs` says how).
 
