@@ -123,10 +123,11 @@ jobs:
         run: |
           log=~/Library/Application\ Support/ambient-bongos/log.txt
           served() { for i in $(seq 60); do curl -s -m 5 http://127.0.0.1:8090/ | grep '<title>Ambient bongos' && return; sleep 1; done; cat "$log"; exit 1; }
-          time python3 -c 'import socket; print(socket.getfqdn("127.0.0.1"))'     # what bongos.py does not wait for: it was 35 s here
-          time ./install-mac.sh
+          SECONDS=0
+          ./install-mac.sh
           served
-          time ./install-mac.sh --remove
+          echo "after $SECONDS s"; [ $SECONDS -lt 20 ]      # it was 106 s here while each start asked for the computer's name
+          ./install-mac.sh --remove
           cat "$log"
           sleep 5
           if pgrep -fl 'ambient-bongos/'; then exit 1; fi

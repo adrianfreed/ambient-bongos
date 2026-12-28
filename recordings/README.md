@@ -1,7 +1,8 @@
 # What the bongos send
 
-Two sets of Nintendo's DK Bongos on ShanWan's "Controller Adapter" with four sockets, USB 0079:1846, recorded on 2026-12-27 on a Mac
-(macOS 26.2, IOKit). `python3 recordings/summarize.py` finds the figures below in the recordings again (`summary.txt`).
+Two sets of Nintendo's DK Bongos on an HS-WU025 adapter with its switch set to PC, recorded on 2026-12-27 on a Mac (macOS 26.2, IOKit). It has
+four sockets, and a computer sees it as ShanWan's "Controller Adapter", USB 0079:1846. `python3 recordings/summarize.py` finds the figures below
+in the recordings again (`summary.txt`).
 
 | File | What was done |
 |---|---|

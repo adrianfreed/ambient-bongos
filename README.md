@@ -8,8 +8,10 @@ installation: on a Mac or a Raspberry Pi it starts by itself.
 ## What it needs
 
 - Nintendo's DK Bongos for the GameCube. Sets can be plugged in and pulled out while it plays.
-- ShanWan's "Controller Adapter", USB 0079:1846, which has four sockets. It is the only adapter this program knows. A second one makes
-  room for sets 5 to 8; nobody has tried that yet.
+- An HS-WU025 GameCube controller adapter, **with its switch set to PC**. It was $15 in late 2026 and has four sockets. A computer sees it as
+  ShanWan's "Controller Adapter", USB 0079:1846, and that is the only one this program knows. If the page says "No bongos plugged in" when there
+  are some, look at the switch first; its other position has not been tried. A second adapter makes room for sets 5 to 8; nobody has tried that
+  yet either.
 - A Mac with Python 3 and Google Chrome, or a Raspberry Pi with a loudspeaker.
 
 ## Start it

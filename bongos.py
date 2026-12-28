@@ -6,9 +6,9 @@
     python3 bongos.py --play        make the sound here, without a page (Linux: needs node and aplay); the page then shows it
     python3 bongos.py --osc 127.0.0.1:9999      also send what the bongos do as OSC, by UDP
 
-The bongos are Nintendo's for the GameCube, on ShanWan's four-socket "Controller Adapter" (USB 0079:1846), read as macOS (IOKit) or Linux
-(/dev/hidraw) gives its reports; recordings/README.md says what is in them. Sets are numbered from 0: the socket less one, and 4 more for
-each further adapter. A set can come and go at any time.
+The bongos are Nintendo's for the GameCube, on an HS-WU025 adapter with its switch set to PC: ShanWan's four-socket "Controller Adapter", USB
+0079:1846. It is read as macOS (IOKit) or Linux (/dev/hidraw) gives its reports; recordings/README.md says what is in them. Sets are numbered from
+0: the socket less one, and 4 more for each further adapter. A set can come and go at any time.
 
 As OSC, a bundle for each report, 125 a second from each set:
     /bongo/N/btn iiiii   1 = held down: left far, left near, right far, right near, Start
