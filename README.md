@@ -96,8 +96,8 @@ sends. `piece/score.js` decides which notes when, `piece/sound.js` computes how 
 for 64-bit Arm, which Raspberry Pi OS is made from, and runs both installers, the Pi's on Ubuntu.
 
 Not tried yet: this version with a real adapter (it was written from the recordings), two adapters at once, and a real Raspberry Pi. What a Pi
-has to do: a second of sound takes 0.30 billion instructions with nobody playing, and 0.61 billion with four sets played as hard as can be
-(counted on an Apple M5).
+has to do: a second of sound takes 0.30 billion instructions with nobody playing, and 0.65 billion with four sets struck 40 times a second as hard
+as can be (counted on an Apple M5 with node 25; `test/render.mjs` says how).
 
 ## Credits and licence
 

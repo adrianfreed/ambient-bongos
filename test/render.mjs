@@ -1,7 +1,10 @@
 /* The piece as a WAV file, with made-up strikes, computed as play.mjs does.
      node test/render.mjs OUT.wav [--seconds 60] [--from 0] [--hits "5:1 5.5:1 6:0/1"] [--loud 70] [--sets 0] [--only choir|bells|runs] [--rate 48000]
    --from: where in the 15 minutes, s. --hits: second:half or second:half/set; halves: 0 left far, 1 left near, 2 right far, 3 right near.
-   --loud: how loud the microphone hears each, 0..255. */
+   --loud: how loud the microphone hears each, 0..255.
+   How much a second of sound takes to compute (README.md): /usr/bin/time -l, on a Mac, says how many "instructions retired"; those of --seconds 180
+   less those of --seconds 60, divided by 120. As hard as can be, 40 strikes a second on four sets:
+     --sets 0,1,2,3 --loud 255 --hits "$(awk 'BEGIN { for (i = 0; i < 7200; i++) printf "%.3f:%d/%d ", i / 40, i % 4, int(i / 4) % 4 }')" */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Player } from '../piece/player.js';
