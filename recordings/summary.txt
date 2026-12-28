@@ -1,0 +1,24 @@
+== rest.txt: socket 1: 500 reports, 125.0/s; socket 2: 500 reports, 125.0/s; socket 3: 501 reports, 125.0/s; socket 4: 501 reports, 125.0/s
+socket 1: bongos in it from 0.0 s, byte 8 then from 10 to 11
+== random.txt: socket 1: 22500 reports, 125.0/s; socket 2: 22500 reports, 125.0/s; socket 3: 22500 reports, 125.0/s; socket 4: 22499 reports, 125.0/s
+while socket 1 was struck its own byte 8 reached 129, socket 2's 24, 99% of the 1151 reports 10 or under
+while socket 2 was struck its own byte 8 reached 128, socket 1's 49, 99% of the 728 reports 28 or under
+the most from 96 ms before to 56 ms after each press of a drum half: from 11 to 129, median 34, 80 presses
+when that was, for the 21 presses by themselves that were heard: -96 ms 1x, -80 ms 1x, -56 ms 1x, -8 ms 4x, 0 ms 8x, 8 ms 3x, 16 ms 1x, 32 ms 1x, 56 ms 1x
+socket 1: bongos in it from 0.0 s, byte 8 then from 8 to 129
+  53 presses from 101.0 s to 179.2 s
+  loudest second with no button down: 129 at 119 s; 135 of the 164 such seconds stayed at 12 or under
+socket 2: bongos in it from 86.7 s, byte 8 then from 7 to 128
+  35 presses from 91.2 s to 99.3 s
+  loudest second with no button down: 32 at 131 s; 43 of the 50 such seconds stayed at 12 or under
+== ordered.txt: socket 1: 11250 reports, 125.0/s; socket 2: 11251 reports, 125.0/s; socket 3: 11250 reports, 125.0/s; socket 4: 11250 reports, 125.0/s
+while socket 1 was struck its own byte 8 reached 46, socket 2's 9, 99% of the 178 reports 9 or under
+while socket 2 was struck its own byte 8 reached 74, socket 1's 10, 99% of the 221 reports 10 or under
+the most from 96 ms before to 56 ms after each press of a drum half: from 10 to 40, median 18, 9 presses
+when that was, for the 7 presses by themselves that were heard: -8 ms 3x, 0 ms 3x, 40 ms 1x
+socket 1: bongos in it from 0.0 s, byte 8 then from 9 to 123
+  presses: button 4 at 10.48 s for 272 ms, button 3 at 11.06 s for 280 ms, button 1 at 11.65 s for 256 ms, button 2 at 12.15 s for 264 ms, button 10 at 12.94 s for 256 ms
+  loudest second with no button down: 123 at 36 s; 60 of the 68 such seconds stayed at 12 or under
+socket 2: bongos in it from 0.0 s, byte 8 then from 8 to 116
+  presses: button 2 at 0.14 s for 232 ms, button 10 at 1.19 s for 328 ms, button 4 at 13.69 s for 248 ms, button 3 at 14.12 s for 376 ms, button 1 at 14.65 s for 232 ms, button 2 at 15.06 s for 240 ms, button 10 at 15.80 s for 296 ms
+  loudest second with no button down: 116 at 36 s; 60 of the 67 such seconds stayed at 12 or under

@@ -1,0 +1,21 @@
+      0.6 ms  socket 3 first  03 00 00 80 80 80 80 00 00 08
+      2.6 ms  socket 4 first  04 00 00 80 80 80 80 00 00 08
+      4.6 ms  socket 1 first  01 00 00 02 fe fd 02 02 0a 08
+      6.6 ms  socket 2 first  02 00 00 80 80 80 80 00 00 08
+--- summary over 4.0 s (bytes: id btn1-8 btn9-16 X Y Z Rz Rx Ry hat)
+socket 1: 500 reports, 125.0/s, 2 changes
+  lo   01 00 00 02 fe fd 02 02 0a 08
+  hi   01 00 00 02 fe fd 02 02 0b 08
+  last 01 00 00 02 fe fd 02 02 0a 08
+socket 2: 500 reports, 125.0/s, 0 changes
+  lo   02 00 00 80 80 80 80 00 00 08
+  hi   02 00 00 80 80 80 80 00 00 08
+  last 02 00 00 80 80 80 80 00 00 08
+socket 3: 501 reports, 125.0/s, 0 changes
+  lo   03 00 00 80 80 80 80 00 00 08
+  hi   03 00 00 80 80 80 80 00 00 08
+  last 03 00 00 80 80 80 80 00 00 08
+socket 4: 501 reports, 125.0/s, 0 changes
+  lo   04 00 00 80 80 80 80 00 00 08
+  hi   04 00 00 80 80 80 80 00 00 08
+  last 04 00 00 80 80 80 80 00 00 08

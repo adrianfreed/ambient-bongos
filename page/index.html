@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambient bongos</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --back: #17130f; --text: #f3e9da; --dim: #b8a58c; --lit: #ffb045; --line: #55432f; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; } body { display: flex; flex-direction: column; background: var(--back); color: var(--text); font: 16px/1.4 system-ui, sans-serif; overflow: hidden; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 26px; padding: 14px 20px; }
+  #go { font: inherit; font-weight: 600; min-width: 92px; padding: 9px 22px; border: 0; border-radius: 999px; background: var(--lit); color: #1d1206; cursor: pointer; }
+  #go:focus-visible, input:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; border-radius: 999px; }
+  label { display: flex; align-items: center; gap: 10px; color: var(--dim); } input[type=range] { accent-color: var(--lit); min-width: 90px; } #volume { width: 110px; }
+  .where { flex: 1 1 240px; } #at { flex: 1; } #t { color: var(--text); font-variant-numeric: tabular-nums; min-width: 6.4em; text-align: right; }
+  #pull { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 14px; } #pull i { position: relative; width: 120px; height: 4px; border-radius: 2px; background: var(--line); }
+  #pull i::after { content: ''; position: absolute; left: var(--at, 70%); top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--lit); }
+  #chord { min-width: 5.6em; font-weight: 600; } #loud { height: 3px; background: var(--line); } #loud i { display: block; height: 100%; width: 0; background: var(--lit); }
+  #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; } canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #labels span { position: absolute; left: 0; top: 0; color: var(--dim); font-size: 14px; pointer-events: none; white-space: nowrap; }
+  #note { position: absolute; left: 0; right: 0; bottom: 14px; margin: 0; text-align: center; color: var(--dim); pointer-events: none; }
+</style>
+<script type="importmap">{ "imports": { "three": "/page/vendor/three.module.js" } }</script>
+<header>
+  <button id="go">Play</button>
+  <label>Volume <input id="volume" type="range" min="0" max="100" value="70"></label>
+  <label class="where">Where <input id="at" type="range" min="0" max="899" value="0"><output id="t">0:00 / 15:00</output></label>
+  <span id="chord" title="The chord now"></span>
+  <span id="pull" title="Left drums pull to B minor, right drums to D major">B minor <i></i> D major</span>
+</header>
+<div id="loud" title="How loud it is"><i></i></div>
+<div id="stage"><canvas id="drums" aria-label="The bongos. Click a drum to strike it, drag beside them to turn the view."></canvas><div id="labels"></div><p id="note"></p></div>
+<script type="module" src="/page/panel.js"></script>
+</html>

@@ -1,0 +1,122 @@
+# After every change: all checks, and both ways of making it start by itself, on computers of GitHub's.
+name: check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  debian:
+    name: Debian ${{ matrix.debian }} on 64-bit Arm, which Raspberry Pi OS is made from
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [trixie, bookworm]
+    runs-on: ubuntu-24.04-arm
+    container: debian:${{ matrix.debian }}
+    timeout-minutes: 15
+    steps:
+      - run: apt-get update && apt-get install -y --no-install-recommends python3 nodejs alsa-utils procps
+      - uses: actions/checkout@v7
+      - run: node --version; python3 --version; aplay --version
+      - run: sh test/all.sh
+      - name: aplay itself takes the sound as it is given
+        run: |
+          (timeout -s INT 12 python3 bongos.py --play null 2>&1 || true) | tee said.txt
+          grep 'playing on null' said.txt
+          ! grep -E 'the sound (has stopped|hangs)' said.txt
+      - name: how fast it computes here
+        run: node test/render.mjs /tmp/piece.wav --seconds 120 --sets 0,1,2,3 --hits "$(seq -s ' ' -f '%g:1/0' 0 0.1 100)"
+
+  linux:
+    name: it starts by itself on Linux
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: an option that it does not have is refused, and nothing starts
+        run: |
+          if ./install-pi.sh --loud 60; then exit 1; fi
+          [ ! -e ~/.config/systemd/user/ambient-bongos.service ]
+      - run: ./install-pi.sh --volume 60
+      - name: it runs, and will at the next start
+        run: |
+          export XDG_RUNTIME_DIR=/run/user/$(id -u)
+          sleep 5
+          systemctl --user is-active ambient-bongos
+          systemctl --user is-enabled ambient-bongos
+          loginctl show-user "$(id -un)" --property=Linger | grep yes
+          systemd-analyze --user verify ~/.config/systemd/user/ambient-bongos.service
+          curl -sf http://127.0.0.1:8090/ | grep '<title>Ambient bongos'
+      - name: a made-up adapter is plugged in, read, and pulled out
+        run: |
+          sudo modprobe uhid || { sudo apt-get update; sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe uhid; }
+          sudo python3 test/uhid.py 3 6 4 &
+          sleep 3; ls -l /dev/hidraw*
+          (timeout 2 curl -sN http://127.0.0.1:8090/events || true) | grep -m 1 '"hit"'
+          wait
+          sleep 1
+          journalctl --no-pager -o cat --user-unit ambient-bongos | tee said.txt
+          grep 'bongos: set 1, set 2, set 3' said.txt
+          grep 'bongos: ' said.txt | tail -n 1 | grep 'bongos: none'
+      - name: a sound card is plugged in, a made-up one, and the user's services start as they do with the computer
+        run: |
+          sudo modprobe snd-aloop || { sudo apt-get update; sudo apt-get install -y "linux-modules-extra-$(uname -r)"; sudo modprobe snd-aloop; }
+          cat /proc/asound/cards
+          sudo systemctl restart "user@$(id -u)"
+          sleep 6
+          (timeout 2 curl -sN http://127.0.0.1:8090/events || true) | grep -m 1 '"going":true'
+          sudo arecord -q -D plughw:CARD=Loopback,DEV=1 -f S16_LE -c 2 -r 48000 -d 5 heard.wav
+          python3 -c 'import array, wave; a = array.array("h", wave.open("heard.wav").readframes(1 << 30)); print("frames %d, loudest %d" % (len(a) // 2, max(map(abs, a)))); assert max(map(abs, a)) > 300'
+          journalctl --no-pager -o cat --user-unit ambient-bongos | tail -n 5 | tee said.txt
+          tail -n 1 said.txt | grep 'a page has gone'
+          grep 'playing on plughw:CARD=Loopback' said.txt
+      - name: and it can be ended
+        run: |
+          ./install-pi.sh --remove
+          sleep 1
+          ! curl -s http://127.0.0.1:8090/
+
+  mac:
+    name: the page, and it starts by itself on a Mac
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: sh test/all.sh
+      - name: the page in Chrome
+        run: |
+          "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --remote-debugging-port=9222 --user-data-dir="$RUNNER_TEMP/chrome" --mute-audio \
+            --autoplay-policy=no-user-gesture-required --enable-unsafe-swiftshader --no-first-run about:blank >chrome.txt 2>&1 &
+          for i in $(seq 30); do curl -s http://127.0.0.1:9222/json/version && break; sleep 1; done
+          node test/page.mjs http://127.0.0.1:9222 --autoplay --picture page.png
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: page
+          path: page.png
+          if-no-files-found: ignore
+      - name: it starts by itself, and the page comes back when it is gone
+        run: |
+          log=~/Library/Application\ Support/ambient-bongos/log.txt
+          opened() { for i in $(seq 90); do [ "$(grep -c 'a page has been opened' "$log")" -ge "$1" ] && return; sleep 1; done; cat "$log"; exit 1; }
+          if ./install-mac.sh --loud 60; then exit 1; fi
+          ./install-mac.sh --volume 0
+          opened 1
+          launchctl print "gui/$(id -u)/io.github.adrianfreed.ambient-bongos" | grep 'state = running'
+          pkill -f 'ambient-bongos/chrome'
+          opened 2
+          cat "$log"
+      - name: once more over what is there, and it can be ended
+        run: |
+          ./install-mac.sh
+          sleep 3
+          curl -sf http://127.0.0.1:8090/ | grep '<title>Ambient bongos'
+          ./install-mac.sh --remove
+          if pgrep -fl 'ambient-bongos/'; then exit 1; fi
+          ! curl -s http://127.0.0.1:8090/
