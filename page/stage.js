@@ -9,12 +9,11 @@ import { buildBongos } from './bongo.js';
 // has four, and the way to the eye, a player's height above the drums, or more from above, so that the rows fill the window
 const SHAPES = [{ row: 4, from: new THREE.Vector3(0, 0.5, 1).normalize() }, { row: 2, from: new THREE.Vector3(0, 1.3, 1).normalize() }];
 const APART = [0.06, 0.7];               // between two sets side by side, and between two rows, m: the one in front does not hide the one behind
-const AFTER_MS = 300;                    // drawn on after the last change, until a strike's light is out (bongo.js, FLASH_MS)
 
 export class Stage {
   /** struck(set, half): a drum was clicked. */
   constructor(canvas, labels, struck) {
-    this.labels = labels; this.sets = new Map(); this.until = 0; this.asked = false;
+    this.labels = labels; this.sets = new Map(); this.asked = false;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.shadowMap.enabled = true; r.toneMapping = THREE.ACESFilmicToneMapping;
     const scene = this.scene = new THREE.Scene(); scene.background = new THREE.Color(0x17130f);
@@ -31,7 +30,7 @@ export class Stage {
       if (!this.controls.enabled) for (const [n, s] of this.sets) if (s.model.g.getObjectById(o.id)) struck(n, o.userData.half);
     }, { capture: true });
     const c = this.controls = new OrbitControls(this.camera, canvas); c.enablePan = false; c.maxPolarAngle = 1.45; c.minPolarAngle = 0.2;
-    c.addEventListener('change', () => this.draw(0));
+    c.addEventListener('change', () => this.draw());
     new ResizeObserver(() => this.frame()).observe(canvas);
   }
 
@@ -53,12 +52,12 @@ export class Stage {
     this.controls.target.set(0, 0.08, 0); camera.position.copy(this.controls.target).addScaledVector(from, far); camera.updateProjectionMatrix(); this.controls.update();
     this.scene.fog.near = 1.5 * far; this.scene.fog.far = 6 * far;
     const reach = Math.max(size[0], size[1]) / 2 + 0.35; sun.position.set(0.8, 1.9, 1).multiplyScalar(reach + 0.6); Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: 6 * reach + 4 }); sun.shadow.camera.updateProjectionMatrix();
-    this.draw(0);
+    this.draw();
   }
 
-  btn(n, v) { this.sets.get(n)?.model.buttons(v); this.draw(AFTER_MS); }
-  hit(n, half) { this.sets.get(n)?.model.hit(half, performance.now()); this.draw(AFTER_MS); }
-  mic(n, level) { const s = this.sets.get(n); if (s && Math.abs(level - s.mic) > 2) { s.model.mic(s.mic = level); this.draw(0); } }
+  btn(n, v) { this.sets.get(n)?.model.buttons(v); this.draw(); }
+  hit(n, half) { this.sets.get(n)?.model.hit(half); this.draw(); }
+  mic(n, level) { const s = this.sets.get(n); if (s && Math.abs(level - s.mic) > 2) { s.model.mic(s.mic = level); this.draw(); } }
 
   /** Where a half of a drum's head is in the canvas, px: for test/page.mjs. */
   where(n, half) {
@@ -66,14 +65,15 @@ export class Stage {
     const p = m.localToWorld(m.geometry.boundingSphere.center.clone()).project(this.camera), { clientWidth: w, clientHeight: h } = this.renderer.domElement; return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h];
   }
 
-  draw(ms) {
-    this.until = Math.max(this.until, performance.now() + ms); if (this.asked) return; this.asked = true;
+  /** A picture, and more of them while a light fades. */
+  draw() {
+    if (this.asked) return; this.asked = true;
     requestAnimationFrame(now => {
-      this.asked = false; for (const { model } of this.sets.values()) model.tick(now);
+      this.asked = false; let fading = false; for (const { model } of this.sets.values()) fading = model.tick(now) || fading;
       this.renderer.render(this.scene, this.camera);
       const { clientWidth: w, clientHeight: h } = this.renderer.domElement, p = new THREE.Vector3();
       for (const { model, label } of this.sets.values()) { p.copy(model.g.position); p.z += 0.12; p.project(this.camera); label.style.transform = `translate(${(p.x + 1) / 2 * w}px, ${(1 - p.y) / 2 * h}px) translate(-50%, 60%)`; }
-      if (performance.now() < this.until) this.draw(0);
+      if (fading) this.draw();
     });
   }
 }

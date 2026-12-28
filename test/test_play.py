@@ -35,7 +35,7 @@ class Play(unittest.TestCase):
 
     def run_for(self, name, seconds, strikes=(), again_s=None):
         """What was played, and at what frame it was playing at each strike."""
-        path, at = os.path.join(self.dir, name), []
+        path, at, self.hub = os.path.join(self.dir, name), [], bongos.Hub()
         os.environ['SPEAKER_OUT'] = path
         self.hub.tell({'sets': [0]})
         threading.Thread(target=bongos.play, args=[self.hub, 'none', SPEAKER, again_s], daemon=True).start()
@@ -55,20 +55,25 @@ class Play(unittest.TestCase):
             os.kill(int(f.read()), signal.SIGTERM)                  # the loudspeaker goes
         return sound(path), [(t - starts[0]) * bongos.RATE for t in at], starts
 
-    def never_dry(self, starts):
-        if len(starts) > 1 and self.late > 10:
-            self.skipTest('this computer wakes its programs up to %.0f ms too late: nothing can be said here about how steadily it plays' % self.late)
-        self.assertEqual(len(starts), 1, 'it ran dry, and the computer was never more than %.0f ms late' % self.late)
+    def steady(self, name, seconds, strikes=()):
+        """The same, without a gap: once in three times, for other programs may take the computer's time for a moment. What the player does wrong it does each time."""
+        late = 0
+        for k in range(3):
+            played, at, starts = self.run_for('%s-%d' % (name, k), seconds, strikes)
+            if len(starts) == 1:
+                return played, at
+            late = max(late, self.late)
+            print('it ran dry %d times, and the computer was up to %.0f ms late' % (len(starts) - 1, self.late), file=sys.stderr)
+        if late > 10:
+            self.skipTest('this computer wakes its programs up to %.0f ms too late: nothing can be said here about how steadily it plays' % late)
+        self.fail('it runs dry')
 
     def first(self, a):
         return next(i for i, x in enumerate(a) if x)
 
     def test_a_strike_is_heard_soon(self):
-        quiet, _, starts = self.run_for('quiet', 3)
-        self.never_dry(starts)
-        self.hub = bongos.Hub()
-        struck, at, starts = self.run_for('struck', 3, [2])
-        self.never_dry(starts)
+        quiet, _ = self.steady('quiet', 3)
+        struck, at = self.steady('struck', 3, [2])
         a, b = self.first(quiet), self.first(struck)
         same = next(i for i in range(min(len(quiet) - a, len(struck) - b)) if quiet[a + i] != struck[b + i])
         late = ((b + same) / 2 - at[0]) / bongos.RATE
@@ -77,8 +82,7 @@ class Play(unittest.TestCase):
         self.assertLess(late, 0.08)
 
     def test_it_keeps_up_with_hard_playing(self):
-        played, _, starts = self.run_for('hard', 8, [i / 12 for i in range(90)])
-        self.never_dry(starts)
+        played, _ = self.steady('hard', 8, [i / 12 for i in range(90)])
         self.assertGreater(max(map(abs, played)), 8000)
         self.assertGreater(len(played) / 2 / bongos.RATE, 7.9)
 

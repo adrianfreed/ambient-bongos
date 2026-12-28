@@ -81,6 +81,7 @@ BREAKS = [
     ('reader', 'the bongos wait for a name', 'bongos.py', '            if to:\n                udp.sendto(osc_bundle(*what), to[0])', '            udp.sendto(osc_bundle(*what), (socket.gethostbyname(host), port))'),
     ('reader', 'it listens for ever to one who sends for ever', 'bongos.py', '0 <= n < 1000', 'n < 1000'),
     ('reader', 'it waits for ever for one who says nothing', 'bongos.py', '        timeout = 30 ', '        timeout = None '),
+    ('reader', 'a start waits for a name', 'bongos.py', 'server = Server((', 'server = http.server.ThreadingHTTPServer(('),
     ('reader', 'it plays to PipeWire where ALSA cannot', 'bongos.py', " and glob.glob(conf + '/*pipewire-default.conf')", ''),
     ('reader', 'it plays through HDMI', 'bongos.py', "if driver != 'vc4-hdmi':", 'if True:'),
     ('reader', 'a microphone is a loudspeaker', 'bongos.py', "/pcm*p'", "/pcm*'"),
@@ -113,6 +114,9 @@ PAGE = [
     ('two clicks, two pieces at once', 'page/panel.js', 'await (starting ??= engine()', 'await (starting = engine()'),
     ('it shows a volume that it does not play with', 'page/panel.js', 'if (here || !node) $(', '$('),
     ('it does not say that one can only watch', 'page/panel.js', 'const deaf = !here && !isSecureContext;', 'const deaf = false;'),
+    ('a struck half stays dark', 'page/bongo.js', 'if (pads[i]) pads[i].at = Infinity;', ''),
+    ('the light is gone before it is drawn', 'page/bongo.js', 'pads[i].at = Infinity;', 'pads[i].at = performance.now();'),
+    ('the light stays on', 'page/bongo.js', 'p.at = Math.min(p.at, now);', 'if (p.at > 0) p.at = now;'),
     ('names on the drums', 'page/stage.js', 'from: new THREE.Vector3(0, 1.3, 1)', 'from: new THREE.Vector3(0, 0.5, 1)'),
 ]
 

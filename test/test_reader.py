@@ -162,6 +162,13 @@ class Reader(unittest.TestCase):
         finally:
             sys.stderr = stderr
 
+    def test_a_start_asks_nobody_for_a_name(self):
+        """Not even for this computer's own: where nobody answers, that takes half a minute."""
+        for more in ([], ['--anywhere']):
+            code = 'import bongos, socket, sys\nsocket.getfqdn = socket.gethostbyaddr = socket.gethostbyname = socket.getaddrinfo = lambda *a: sys.exit("asked for %s" % (a,))\nbongos.main()'
+            p = subprocess.run([sys.executable, '-c', code, '--port', '0', *more, '--try'], cwd=os.path.join(HERE, '..'), capture_output=True, text=True, timeout=20)
+            self.assertEqual((p.returncode, p.stderr), (0, ''))
+
     def test_a_part_that_fails(self):
         for full in ('', 'sys.stderr = open("/dev/null"); '):         # also when the disk is full: a file opened for reading takes nothing either
             p = subprocess.run([sys.executable, '-c', 'import bongos, sys, time; %sp = bongos.start(["sleep", "60"]); print(p.pid, flush=True); bongos.beside(lambda: 1 / 0); time.sleep(9)' % full],
@@ -225,8 +232,7 @@ class Page(unittest.TestCase):
     def setUp(self):
         bongos.say = lambda *w: None
         self.hub, self.asked = bongos.Hub(), []
-        self.server = bongos.http.server.ThreadingHTTPServer(('127.0.0.1', 0), bongos.make_handler(self.hub))
-        self.server.daemon_threads = True
+        self.server = bongos.Server(('127.0.0.1', 0), bongos.make_handler(self.hub))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def tearDown(self):

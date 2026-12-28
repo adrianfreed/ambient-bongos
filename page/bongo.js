@@ -1,6 +1,6 @@
 // bongo.js: Nintendo's DK Bongos, drawn, and what moves on them. Copyright (c) 2026 Adrian Freed. MIT licence, see LICENSE.
 //
-// buildBongos() -> { g, width, buttons([leftFar, leftNear, rightFar, rightNear, start]), hit(0..3, now), mic(0..255), tick(now) }
+// buildBongos() -> { g, width, buttons([leftFar, leftNear, rightFar, rightNear, start]), hit(0..3), mic(0..255), tick(now) }
 // a half of a head carries its number, 0..3, as userData.half
 // g stands on y = 0, metres, in three.js axes: x right, y up, the player at +z.
 //
@@ -106,10 +106,13 @@ export function buildBongos() {
   return {
     g, width: (P.apart + 1.35) * D,
     buttons(v) { pads.forEach((p, i) => { p.held = v[i]; }); start.position.z = startZ - (v[4] ? P.press * D : 0); start.material.color.copy(v[4] ? LIT : WOODEN); },
-    hit(i, now) { if (pads[i]) pads[i].at = now; },
+    hit(i) { if (pads[i]) pads[i].at = Infinity; },
     mic(v) { ear.emissiveIntensity = 2 * Math.sqrt(Math.max(0, v - MIC_REST) / (255 - MIC_REST)); },
+    /** Before a picture is drawn, now in ms; gives whether a light is fading, and another picture wanted. A strike's light begins with the first picture of it, however late that is. */
     tick(now) {
-      for (const p of pads) { const f = Math.max(0, 1 - (now - p.at) / FLASH_MS); p.mat.color.lerpColors(IDLE, LIT, Math.max(p.held ? 0.85 : 0, f)); p.m.position.y = p.held || f > 0.5 ? -P.press * D : 0; }
+      let fading = false;
+      for (const p of pads) { p.at = Math.min(p.at, now); const f = Math.max(0, 1 - (now - p.at) / FLASH_MS); fading ||= f > 0; p.mat.color.lerpColors(IDLE, LIT, Math.max(p.held ? 0.85 : 0, f)); p.m.position.y = p.held || f > 0.5 ? -P.press * D : 0; }
+      return fading;
     },
   };
 }

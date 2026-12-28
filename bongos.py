@@ -27,6 +27,7 @@ import select
 import shutil
 import signal
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
@@ -416,6 +417,13 @@ def make_handler(hub):
     return Handler
 
 
+class Server(http.server.ThreadingHTTPServer):
+    def server_bind(self):
+        """HTTPServer's own also asks the network for this computer's name: where nobody answered, each start took 35 s (a Mac of GitHub's, 2026-12-28)."""
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 # ---- the sound without a page: piece/play.mjs computes it, aplay plays it ----------------------------------------------------------------
 def loudspeaker(asound='/proc/asound', conf='/etc/alsa/conf.d'):
     """The ALSA device to play on, if none is named: where the desktop plays, if there is one with PipeWire and its door for ALSA (the package
@@ -540,14 +548,13 @@ def main():
     hub = Hub()
     hub.volume = min(100, max(0, a.volume)) / 100
     try:
-        server = http.server.ThreadingHTTPServer(('' if a.anywhere else '127.0.0.1', a.port), make_handler(hub))
+        server = Server(('' if a.anywhere else '127.0.0.1', a.port), make_handler(hub))
     except OSError as e:
         sys.exit('port %d: %s. Is this program running already?' % (a.port, e.strerror))
     if a.only:
         return
     for s in (signal.SIGTERM, signal.SIGINT):
         signal.signal(s, lambda *_: stop(0))
-    server.daemon_threads = True
     beside(read_mac if sys.platform == 'darwin' else read_linux, Bongos(hub.tell, osc_to(host, int(port)) if a.osc else None))
     if a.play is not None:
         beside(play, hub, a.play, buffer_ms=a.buffer)
