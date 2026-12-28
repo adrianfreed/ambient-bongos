@@ -121,10 +121,14 @@ jobs:
       - name: once more over what is there, and it can be ended
         if: ${{ !cancelled() }}
         run: |
-          ./install-mac.sh
-          sleep 3
-          curl -sf http://127.0.0.1:8090/ | grep '<title>Ambient bongos'
-          ./install-mac.sh --remove
+          log=~/Library/Application\ Support/ambient-bongos/log.txt
+          served() { for i in $(seq 60); do curl -s -m 5 http://127.0.0.1:8090/ | grep '<title>Ambient bongos' && return; sleep 1; done; cat "$log"; exit 1; }
+          uptime; ps -Ao pcpu,pmem,etime,comm -r | head -6
+          sh -x ./install-mac.sh
+          served
+          uptime; ps -Ao pcpu,pmem,etime,comm -r | head -6
+          sh -x ./install-mac.sh --remove
+          cat "$log"
           sleep 5
           if pgrep -fl 'ambient-bongos/'; then exit 1; fi
           ! curl -s http://127.0.0.1:8090/
