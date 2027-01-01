@@ -1,0 +1,16 @@
+# The build's settings (../base/tools/build.py)
+name = "BONGOS"
+id_prefix = "FM-1_63"            # UNCONFIRMED, verify: the package's identity. fm1-base keeps no list of who has which number
+usb_manufacturer = "ambient-bongos"
+usb_product = "FM-1 bongos"
+author = "Adrian Freed"
+licence = "MIT"
+tagline = "An ambient piece for Donkey Kong bongos"
+o2 = ["score.c", "sound.c", "player.c"]
+ram_layout = "packed"            # the echoes and the hall take most of it: README.md
+cpu2 = true                      # the second core has the singers and some of the notes: sound.c
+cpu2_fallback = true             # if it fails, one core until power-off, and not a restart
+words = "words.tsv"
+usb_host = true
+usb_audio_in = false             # no sound device at a computer: no memory for it
+usb_audio_out = false

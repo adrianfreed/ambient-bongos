@@ -1,0 +1,1058 @@
+Game controllers for the USB host of fm1-base and felucca-bsp. For fm1-base e635cda (github.com/charlesvestal/fm1-base) with felucca-bsp e825882
+(github.com/hugelton/felucca-bsp); get-base.sh fetches both and applies this. What it adds: include/plat.h at plat_usb_host_id, bsp/docs/USB_HOST.md at
+"Game controllers". What it mends: a port made a host with nothing plugged in is set up once more when a device appears, should the controller have
+lost it; and one that stopped answering no longer counts as a computer (plat_usb_alive). Copyright (c) 2026 Adrian Freed. This patch is under the licence of the files it changes, the Mozilla Public License 2.0
+(http://mozilla.org/MPL/2.0/), not under this repository's.
+
+diff --git a/device/plat_fm1.c b/device/plat_fm1.c
+index 4fdea5f..3663e4a 100644
+--- a/device/plat_fm1.c
++++ b/device/plat_fm1.c
+@@ -243,8 +243,12 @@ uint32_t plat_sysex_room(void)
+     return !usb.config || usb.suspended || sx_busy ? 0u : (SXQ - (so_w - so_r)) * 3u;   /* (3 bytes a USB-MIDI packet) */
+ }
+ uint32_t plat_sysex_queued(void) { return (so_w - so_r) * 3u; }
++#endif
++#if defined APP_SYSEX || defined APP_USB_HOST_HID   /* (is a computer there? an app whose port may be a host asks) */
+ uint32_t plat_usb_session(void) { return usb.config ? usb.resets + 1u : 0u; }   /* (usb.c counts the bus resets) */
+-int plat_usb_alive(void) { return usb.config && !usb.suspended; }   /* (usb.config stays set when the cable is pulled; usb.suspended says the bus went idle) */
++int plat_usb_alive(void) { return usb.up && usb.config && !usb.suspended; }   /* (usb.config stays set when the cable is pulled; usb.suspended says the bus went idle, usb.up that the controller answers) */
++#endif
++#ifdef APP_SYSEX
+ /* a stream: usb.c's SysEx ring held (sx_busy: ep1_tx sends no note, ann_wire_send waits) from begin to end, a USB-MIDI
+  * packet into it each 3 bytes (CIN 4: more follow; 5..7: the last, with F7) */
+ static struct {
+@@ -635,6 +639,16 @@ const char *plat_usb_host_name(void) { return usb_host_name(); }
+ const char *plat_usb_host_name(void) { return ""; }
+ #endif
+ #endif
++#ifdef APP_USB_HOST_HID                         /* (built for an app that takes HID devices) */
++#if FELUCCA_USB_HOST
++uint32_t plat_usb_host_id(void) { return usb_host_id(); }
++uint32_t plat_usb_host_report(uint8_t *to, uint32_t room) { return usb_host_report(to, room); }
++#else
++uint32_t plat_usb_host_id(void) { return 0; }
++uint32_t plat_usb_host_report(uint8_t *to, uint32_t room) { (void)to, (void)room; return 0; }
++#endif
++uint32_t plat_usb_resets(void) { return usb.resets; }
++#endif
+ 
+ /* the keys' velocity and pressure (APP_KEY_SENSE): felucca-bsp's analog rows, as fm1-ctl and fm1-monk read them (the
+  * converter's clock, a held key driven, the top row probed). Off, the converter is the main loop's (MASTER). */
+diff --git a/device/unity.c b/device/unity.c
+index 7660473..64d2059 100644
+--- a/device/unity.c
++++ b/device/unity.c
+@@ -280,6 +280,9 @@ static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIME
+ #ifdef APP_USB_HOST_NO_MIDI
+ #define FELUCCA_USB_HOST_MIDI 0      /* no USB-MIDI devices on the host (a firmware that wants only a USB drive) */
+ #endif
++#if defined APP_USB_HOST_HID && FM1B_USB_HOST
++#define FELUCCA_USB_HOST_HID 1       /* game controllers and other HID devices too (plat_usb_host_report) */
++#endif
+ #ifdef APP_USB_HOST_NO_HUB
+ #define FELUCCA_USB_HOST_HUB 0       /* no devices behind a hub on the host: its probe and port polling */
+ #endif
+diff --git a/host/plat_host.c b/host/plat_host.c
+index 1c42b55..d1176ac 100644
+--- a/host/plat_host.c
++++ b/host/plat_host.c
+@@ -23,6 +23,7 @@
+  *                                stand-in stack is ready a second after the start)
+  *   bta add NAME | bta drop NAME a Bluetooth audio device around, or gone (FM1B_BT_AUDIO: a link to it is lost)
+  *   jack in | jack out           headphones into the jack, or out (plat_headphones; nothing plugged at the start)
++ *   supply -1|0|1|2              the 5 V on the supply (plat_battery_charging; 0 at the start)
+  *   wav FILE | wavstop           start / stop recording the output
+  *   usb_rec FILE | usb_recstop   (FM1B_UAC) a computer records the USB audio input from the next render into FILE (a WAV
+  *                                of FM1B_UAC_CH channels at 44.1 kHz, 24-bit with FM1B_UAC_24, else 16): the app's own
+@@ -87,6 +88,8 @@
+  *   usbh plug NAME [in|out|nomidi] | usbh unplug   (usb_host) a USB-MIDI device on the port while it is a host
+  *                                (plat_usb_host): both ways, input or output only, or none; _ in NAME is a space (its
+  *                                product string, plat_usb_host_name); connected 150 ms after it is plugged in
++ *   usbh plug NAME hid VVVV:PPPP | usbh report HEX   (app.h APP_USB_HOST_HID) a HID device, by its USB vendor and product
++ *                                (hex), and a report from it (plat_usb_host_report); expect usbh_held: reports with no room
+  *   usbh midi B0 B1 B2 | usbh clock N [MS]   its MIDI in (PORT_USB), its clocks. While the port is a host there is no
+  *                                computer: "midi USB" and "clock" are dropped, nothing goes out to it; what goes to
+  *                                the device: expect_out USBH ..., expect usbh_out, usbh_clocks (expect usbh: USBH_*)
+@@ -343,8 +346,9 @@ int plat_battery(void) { return 3; }   /* (the host simulator: full) */
+ int32_t plat_battery_raw(void) { return 620; }   /* (full: over the third bar's 591, as plat_battery's 3) */
+ #endif
+ #endif
++static int supply_sim;                          /* (the script's "supply"; the host and the emulator: on the cell) */
+ #ifdef APP_BATTERY_RAW
+-int plat_battery_charging(void) { return 0; }   /* (the host and the emulator: on the cell) */
++int plat_battery_charging(void) { return supply_sim; }
+ #endif
+ static uint32_t host_bl = PLAT_BACKLIGHT_FULL;   /* plat_backlight's level (expect backlight) */
+ void plat_backlight(uint32_t level)
+@@ -465,8 +469,13 @@ static struct {
+     uint8_t raw;                                /* plat_usb_host_raw: the device's packets to plat_usb_host_rx, unfiltered */
+     uint32_t t_plug, in, out, clocks, sysex;
+     uint32_t raw_q[64], raw_w, raw_r;
++    uint32_t hid, held;                         /* a HID device: its vendor << 16 | product; reports with no room */
++    uint32_t resets;                            /* plat_usb_resets, with the computer's first, there at the start */
++    uint8_t hid_q[1024];                        /* its reports, a length byte before each, as felucca-bsp's */
++    uint32_t hid_w, hid_r;
+     char name[32];
+-} uhs;
++} uhs = {.resets = 1};
++static uint32_t hsx_session;                    /* (0: no computer) */
+ static void usbh_step(void)                     /* the mode and the connection, as the host's task moves them */
+ {
+     if (uhs.want != uhs.on) {
+@@ -491,7 +500,12 @@ static void usbh_step(void)                     /* the mode and the connection,
+     }
+     if (uhs.on && uhs.plugged && !uhs.conn && !uhs.said && now_ms - uhs.t_plug >= USBH_CONNECT_MS) {
+         uhs.said = 1;
+-        if (uhs.midi_in || uhs.midi_out) {
++        if (uhs.hid) {
++            uhs.conn = 1;
++            uhs.hid_r = uhs.hid_w;
++            uhs.msg = USBH_MSG_HID;
++            usb_links++;
++        } else if (uhs.midi_in || uhs.midi_out) {
+             uhs.conn = 1;
+             uhs.msg = USBH_MSG_MIDI;
+             usb_links++;
+@@ -503,6 +517,7 @@ static void usbh_step(void)                     /* the mode and the connection,
+ static void usbh_reboot(void)                   /* the script's reboot: the port a device again, what is plugged in stays */
+ {
+     uhs.want = uhs.on = uhs.conn = uhs.lost = uhs.said = uhs.drive = 0;
++    uhs.resets = hsx_session != 0u;
+     uhs.msg = USBH_MSG_NONE;
+     uhs.t_plug = now_ms;
+ }
+@@ -551,6 +566,60 @@ int plat_usb_host_rx(uint32_t *pkt)
+     *pkt = uhs.raw_q[uhs.raw_r++ % 64u];
+     return 1;
+ }
++#ifdef APP_USB_HOST_HID
++uint32_t plat_usb_host_id(void)
++{
++    usbh_step();
++    return uhs.conn ? uhs.hid : 0u;
++}
++uint32_t plat_usb_host_report(uint8_t *to, uint32_t room)
++{
++    uint32_t n, k;
++    if (uhs.hid_r == uhs.hid_w || !uhs.conn)
++        return 0;
++    n = uhs.hid_q[uhs.hid_r % sizeof uhs.hid_q];
++    for (k = 0; k < n && k < room; k++)
++        to[k] = uhs.hid_q[(uhs.hid_r + 1u + k) % sizeof uhs.hid_q];
++    uhs.hid_r += 1u + n;
++    return n;
++}
++uint32_t plat_usb_resets(void) { return uhs.resets; }
++#endif
++static int usbh_hid(const char *id, uint32_t *to)   /* "0079:1846" */
++{
++    unsigned v, p;
++    char more;
++    if (!FM1B_USB_HOST || sscanf(id, "%4x:%4x%c", &v, &p, &more) != 2 || !(v | p))
++        return 0;
++    *to = v << 16 | p;
++#ifdef APP_USB_HOST_HID
++    return 1;
++#else
++    return 0;
++#endif
++}
++static int usbh_report(const char *h)           /* a report from the HID device; 1: not hex, or none connected */
++{
++    uint8_t b[64];
++    uint32_t n = 0, k;
++    unsigned v;
++    for (; h[0] && h[1] && n < sizeof b && isxdigit((unsigned char)h[0]) && isxdigit((unsigned char)h[1]); h += 2)
++        sscanf(h, "%2x", &v), b[n++] = (uint8_t)v;
++    if (*h || !n || !uhs.conn || !uhs.hid) {
++        printf("FAIL usbh report: no HID device connected, or not 1 to 64 bytes in hex\n");
++        return 1;
++    }
++    if (sizeof uhs.hid_q - (uhs.hid_w - uhs.hid_r) < n + 1u) {
++        uhs.held++;                             /* (the FM-1 leaves it in the endpoint; this one is gone) */
++        return 0;
++    }
++    uhs.hid_q[uhs.hid_w % sizeof uhs.hid_q] = (uint8_t)n;
++    for (k = 0; k < n; k++)
++        uhs.hid_q[(uhs.hid_w + 1u + k) % sizeof uhs.hid_q] = b[k];
++    uhs.hid_w += 1u + n;
++    uhs.in++;
++    return 0;
++}
+ static void usbh_in_pkt(uint32_t p)             /* a packet from the device: raw to the app, else the MIDI input (cable 0) */
+ {
+     if (uhs.raw) {
+@@ -576,8 +645,13 @@ static int usbh_cmd(const char *a, const char *b, const char *c, const char *d)
+             if (*p == '_')
+                 *p = ' ';                       /* (the script's words: "Launchkey_Mini" is "Launchkey Mini") */
+         uhs.plugged = 1;
+-        uhs.midi_in = (uint8_t)(strcmp(c, "out") && strcmp(c, "nomidi"));
+-        uhs.midi_out = (uint8_t)(strcmp(c, "in") && strcmp(c, "nomidi"));
++        uhs.hid = 0;
++        if (!strcmp(c, "hid") && !usbh_hid(d, &uhs.hid)) {
++            printf("FAIL usbh plug NAME hid %s: VVVV:PPPP, and an app with APP_USB_HOST_HID\n", d);
++            return 1;
++        }
++        uhs.midi_in = (uint8_t)(strcmp(c, "out") && strcmp(c, "nomidi") && !uhs.hid);
++        uhs.midi_out = (uint8_t)(strcmp(c, "in") && strcmp(c, "nomidi") && !uhs.hid);
+         uhs.t_plug = now_ms;
+         uhs.said = 0;
+         return 0;
+@@ -610,7 +684,9 @@ static int usbh_cmd(const char *a, const char *b, const char *c, const char *d)
+         usbh_in_pkt((uint32_t)(w >> 24 & 0xFFu) | (uint32_t)(w >> 16 & 0xFFu) << 8 | (uint32_t)(w >> 8 & 0xFFu) << 16 | (uint32_t)(w & 0xFFu) << 24);
+         return 0;
+     }
+-    printf("FAIL usbh %s: plug NAME [in|out|nomidi], unplug, midi B0 B1 B2, pkt HHHHHHHH\n", a);
++    if (!strcmp(a, "report"))
++        return usbh_report(b);
++    printf("FAIL usbh %s: plug NAME [in|out|nomidi|hid VVVV:PPPP], unplug, midi B0 B1 B2, pkt HHHHHHHH, report HEX\n", a);
+     return 1;
+ }
+ static void usbh_sent(uint32_t pkt)             /* plat_midi_send's TO_USB while the port is a host */
+@@ -635,6 +711,8 @@ static int usbh_expect(const char *what, int *got)    /* the model's state for e
+         *got = (int)uhs.out;
+     else if (!strcmp(what, "usbh_clocks"))     /* F8s out to it */
+         *got = (int)uhs.clocks;
++    else if (!strcmp(what, "usbh_held"))       /* HID reports that found no room */
++        *got = (int)uhs.held;
+     else
+         return 0;
+     return 1;
+@@ -4199,11 +4277,13 @@ int main(int argc, char **argv)
+             hsx_print();
+         else if (!strcmp(cmd, "expect_sysex"))
+             fails += hsx_expect(strstr(line, "expect_sysex") + 12);
++        else if (!strcmp(cmd, "supply"))
++            supply_sim = atoi(a);
+         else if (!strcmp(cmd, "usb")) {
+             if (!strcmp(a, "unplug"))
+                 hsx_session = 0, hsx_q = 0;
+             else if (!strcmp(a, "plug"))
+-                hsx_session = ++hsx_plugs;
++                hsx_session = ++hsx_plugs, uhs.resets++;
+             else if (!strcmp(a, "stall") || !strcmp(a, "read"))
+                 hsx_stalled = a[0] == 's';
+             else {
+diff --git a/include/plat.h b/include/plat.h
+index f01c94c..8f7e0a0 100644
+--- a/include/plat.h
++++ b/include/plat.h
+@@ -158,7 +158,8 @@ uint32_t plat_midi_out_link(void);     /* a number that changes at each new USB
+  * USBH_OFF / 0. */
+ enum { USBH_OFF, USBH_LOOKING, USBH_CONNECTED };
+ enum { USBH_MSG_NONE, USBH_MSG_ON, USBH_MSG_OFF, USBH_MSG_MIDI, USBH_MSG_NOMIDI, USBH_MSG_LOW, USBH_MSG_LOST,
+-       USBH_MSG_DRIVE };                               /* (a USB drive found: fm1.toml usb_drive, plat_drive_*) */
++       USBH_MSG_DRIVE,                                 /* (a USB drive found: fm1.toml usb_drive, plat_drive_*) */
++       USBH_MSG_HID };                                 /* (a HID device found: app.h APP_USB_HOST_HID, below) */
+ void plat_usb_host(int on);
+ int plat_usb_host_state(void);
+ int plat_usb_host_msg(void);
+@@ -177,6 +178,17 @@ int plat_usb_lost(void);
+  * APP_USB_HOST_NAME (below): felucca-bsp's FELUCCA_USB_HOST_NAME reads it at the connection (another app's image stays
+  * as it was, byte for byte). Main loop */
+ const char *plat_usb_host_name(void);
++/* game controllers and other HID devices on the host's port, for an app with APP_USB_HOST_HID (below): a full-speed one,
++ * directly or behind a hub (there before a MIDI device), says USBH_MSG_HID when it is connected. Main loop.
++ *   plat_usb_host_id      which it is: its USB vendor << 16 | product; 0 while none is connected
++ *   plat_usb_host_report  the oldest input report waiting, whole and as it came (its report ID first, if it has them): its
++ *                         length, at most 64, its first `room` bytes in `to`; 0 when none waits. About 1,000 bytes of them
++ *                         wait, a length byte before each; when no more fit, the device is not asked. Nothing is sent to it
++ *   plat_usb_resets       how often a computer has reset the bus with the FM-1 as its device: the first sign of one,
++ *                         before it has set the FM-1 up (plat_usb_alive), which macOS may hold until it is allowed to */
++uint32_t plat_usb_host_id(void);
++uint32_t plat_usb_host_report(uint8_t *to, uint32_t room);
++uint32_t plat_usb_resets(void);
+ uint32_t plat_midi_count(int port, int out);   /* messages through port PORT_* since the start (out: sent), real-time (clock...) left out */
+ uint32_t plat_midi_ago(int port, int out);     /* ms since the last one (0xFFFFFFFF: none yet) */
+ 
+@@ -670,7 +682,8 @@ int plat_data_write(uint32_t off, const void *src, uint32_t n);   /* src in RAM;
+  * read back; an app that must know reads plat_data after. */
+ /* SysEx to the computer over USB (main loop): whole frames, F0 .. F7, into felucca-bsp's SysEx ring (sent before
+  * the notes), which the USB interrupt empties as the computer reads. plat_sysex_room, plat_sysex_queued and
+- * plat_usb_session (and plat_sysex_send's -1 without a computer) are built for an app with APP_SYSEX (below) */
++ * plat_usb_session (and plat_sysex_send's -1 without a computer) are built for an app with APP_SYSEX (below), plat_usb_session
++ * and plat_usb_alive for one with APP_USB_HOST_HID too */
+ int plat_sysex_send(const uint8_t *frame, uint32_t n);   /* 0 = queued whole; -1 = not sent: no computer has set
+                                                          * the FM-1 up (plat_usb_session 0), or it stopped reading
+                                                          * (no room for 200 ms; what was queued goes out) */
+@@ -1174,6 +1187,8 @@ int app_stats_quiet(void);
+  *                   than APP_SYSEX's (640 bytes between F0 and F7; a DX7 bank is 4104). In the USB interrupt: keep it short
+  *   APP_USB_CMD     void app_usb_cmd(const uint8_t *d, uint32_t n)   a frame in the update's framing (above). Main loop
+  *   APP_USB_HOST_NAME (no function) plat_usb_host_name is built (the USB host reads the device's product string)
++ *   APP_USB_HOST_HID (no function) the USB host takes HID devices too: plat_usb_host_id, plat_usb_host_report,
++ *                   plat_usb_resets are built (with fm1.toml usb_host = true; not with usb_drive)
+  *   APP_REDRAW      void app_redraw(void)        draw the whole screen again at the next frame (the mirror lost a part)
+  *   APP_MIRROR_ROW  const uint16_t *app_mirror_row(uint32_t y)   row y of what the screen shows, 240 pixels as lcd_blit
+  *                   takes them (the panel's byte order), valid until the next call: the mirror sends a part it lost
+diff --git a/bsp/chip/usb.c b/bsp/chip/usb.c
+index 7bb359e..24545c4 100644
+--- a/bsp/chip/usb.c
++++ b/bsp/chip/usb.c
+@@ -4180,6 +4180,7 @@ static void usb_poll(void)                              /* TIMER5 ISR, 2 kHz */
+ static void usb_start(void)                             /* boot, or main-loop retry while usb.up == 0 */
+ {
+     usb.timeouts = 0;
++    usb.config = 0;                                     /* (a controller that stopped answering, started again: no longer set up) */
+     sie_index = 0xFFu;
+     fm1_usb_reset();                                    /* reset whatever the ROM left */
+     fm1_delay_ms(25);
+diff --git a/bsp/chip/usb_host.c b/bsp/chip/usb_host.c
+index e72e9b0..447a776 100644
+--- a/bsp/chip/usb_host.c
++++ b/bsp/chip/usb_host.c
+@@ -37,7 +37,13 @@
+  * bulk-only one (a USB stick, a card reader: uh_parse_msc), configured, and its two bulk endpoints become host EP1's
+  * halves (UH_MSG_MSC). That session belongs to the MAIN LOOP: usb_msc_* below send the commands and move the packets,
+  * and the 2 kHz poll only watches the cable for it. The class's commands (SCSI) are the caller's. The device detection
+- * and the transport after MDJ's (see NOTICE); the packet calls that do not wait (usb_msc_rx_req / _rx_poll) are new. */
++ * and the transport after MDJ's (see NOTICE); the packet calls that do not wait (usb_msc_rx_req / _rx_poll) are new.
++ *
++ * FELUCCA_USB_HOST_HID=1 (off by default) adds HID devices, game controllers: a device with no MIDI interface but a HID one
++ * with an interrupt IN endpoint (uh_parse_hid) is configured, asked for its report descriptor as a computer does, and its
++ * endpoint polled by TIMER5 as a MIDI one is, at the interval it asks for (UH_MSG_HID). Its reports, whole and as they came,
++ * wait in a ring for the application (usb_host_report); usb_host_id says which device it is. Nothing is sent to it (no
++ * rumble, no lamps). Behind a hub a HID device is preferred to a MIDI one. One device; not with FELUCCA_USB_HOST_MSC. */
+ #if FELUCCA_USB_HOST
+ #include "usb_host_desc.h"
+ #ifndef FELUCCA_USB_HOST_HUB
+@@ -49,11 +55,12 @@
+ #endif
+ 
+ enum { S_DEVCTL = 15, S_TXTYPE = 24, S_TXINTERVAL = 25, S_RXTYPE = 26, S_RXINTERVAL = 27 };
+-enum { UH_MSG_NONE, UH_MSG_ON, UH_MSG_OFF, UH_MSG_MIDI, UH_MSG_NOMIDI, UH_MSG_LOW, UH_MSG_LOST, UH_MSG_MSC };
+-enum { UH_DEV_NONE, UH_DEV_MIDI, UH_DEV_MSC };           /* what uh_probe found and configured */
++enum { UH_MSG_NONE, UH_MSG_ON, UH_MSG_OFF, UH_MSG_MIDI, UH_MSG_NOMIDI, UH_MSG_LOW, UH_MSG_LOST, UH_MSG_MSC, UH_MSG_HID };
++enum { UH_DEV_NONE, UH_DEV_MIDI, UH_DEV_MSC, UH_DEV_HID };   /* what uh_probe found and configured */
+ /* the kind a hub's scan takes first (usb_host_prefer): one device runs at a time, so with a MIDI device and a drive on
+- * one hub, this one; none of it there, the first the host can run. MIDI unless the application says otherwise */
+-static uint8_t uh_prefer = UH_DEV_MIDI;
++ * one hub, this one; none of it there, the first the host can run. MIDI unless the application says otherwise, or, with
++ * FELUCCA_USB_HOST_HID, a HID device */
++static uint8_t uh_prefer = FELUCCA_USB_HOST_HID ? UH_DEV_HID : UH_DEV_MIDI;
+ #if FELUCCA_USB_HOST_MSC
+ static void usb_host_prefer(uint32_t cls) { uh_prefer = (uint8_t)cls; }
+ #endif
+@@ -74,10 +81,27 @@ static void usb_host_prefer(uint32_t cls) { uh_prefer = (uint8_t)cls; }
+ #endif
+ #define UH_RAW_N 64u                                    /* a power of two */
+ 
++/* HID reports (usb_host_report): each as its length, then its bytes. One writer (uh_poll, TIMER5), one reader (the main
++ * loop). A ring without room for a report keeps it in the endpoint until there is. */
++#if FELUCCA_USB_HOST_HID
++#if FELUCCA_USB_HOST_DEVS > 1 || FELUCCA_USB_HOST_MSC
++#error "FELUCCA_USB_HOST_HID: one device (FELUCCA_USB_HOST_DEVS 1), and no FELUCCA_USB_HOST_MSC: not written for either"
++#endif
++#ifndef UH_HID_N
++#define UH_HID_N 1024u                                  /* bytes, a power of two: 93 reports of 10 bytes */
++#endif
++static uint8_t uh_hid_q[UH_HID_N];
++static volatile uint32_t uh_hid_w, uh_hid_r;
++static uint32_t uh_hid_id;                              /* the device: USB vendor << 16 | product, 0 not known */
++#endif
++
+ typedef struct {                                        /* one device's MIDI endpoints (host EP(i + 1)) */
+     uint8_t dev;                                        /* its address */
+     volatile uint8_t run;                               /* TIMER5 polls its endpoints */
+     uint8_t in_ep, out_mps, tx_count, tx_errors;
++#if FELUCCA_USB_HOST_HID
++    uint8_t hid;                                        /* its packets are HID reports (usb_host_report) */
++#endif
+     volatile uint8_t errors;
+     uint32_t tx_ms;
+     volatile uint32_t pkts, events;
+@@ -112,6 +136,7 @@ static struct {
+     volatile uint8_t run;                               /* TIMER5 owns the active MIDI endpoints */
+     volatile uint8_t fault;                             /* TIMER5 -> main loop: reset the bus and look again */
+     uint8_t seen, next_addr, tried;
++    uint8_t again;                                      /* the port set up once more for the device now plugged in */
+     uint8_t found, slot;                                /* the probe's result: the address, for device `slot` */
+     uint8_t hub_addr, hub_mps, hub_ports, hub_poll_port;
+     uint8_t line_idle;
+@@ -176,6 +201,24 @@ static void usb_host_switch(uint32_t on) { if (!usb.detached) uh.want = on != 0;
+ static uint32_t usb_host_active(void) { return uh.on; }
+ static uint32_t usb_host_connected(void) { return uh.run; }
+ static uint32_t usb_host_dev_up(uint32_t i) { return i < UH_DEVS && uh.run && uh_d[i].run; }
++#if FELUCCA_USB_HOST_HID
++/* the connected HID device, USB vendor << 16 | product; 0: none, or it did not say */
++static uint32_t usb_host_id(void) { return usb_host_dev_up(0) && uh_d[0].hid ? uh_hid_id : 0u; }
++/* main loop: the oldest report waiting, whole, its first `room` bytes into `to`: its length, 0 when none waits. What a
++ * device that is gone left behind is not given */
++static uint32_t usb_host_report(uint8_t *to, uint32_t room)
++{
++    uint32_t r = uh_hid_r, n, k;
++    if (r == uh_hid_w || !usb_host_dev_up(0))
++        return 0;
++    n = uh_hid_q[r % UH_HID_N];
++    for (k = 0; k < n && k < room; k++)
++        to[k] = uh_hid_q[(r + 1u + k) % UH_HID_N];
++    RING_PUBLISH();                                     /* the bytes read before their room is given back */
++    uh_hid_r = r + 1u + n;
++    return n;
++}
++#endif
+ static uint32_t usb_host_message(void)
+ {
+     uint32_t msg = uh.msg;
+@@ -344,9 +387,9 @@ static void uh_name_read(uint8_t addr, uint8_t mps, char *name)   /* main loop,
+ static int uh_hub_probe(uint8_t addr, uint8_t mps, uint8_t cfgval, uh_midi_t *m);
+ 
+ /* The device at address 0 (just reset): give it an address, read its configuration, and if it has a USB-MIDI
+- * streaming interface (or, with FELUCCA_USB_HOST_MSC, a bulk-only mass-storage one) select it (uh.found = its
+- * address, for device uh.slot). UH_DEV_MIDI, UH_DEV_MSC, or UH_DEV_NONE (0: including a hub below depth 0 and a
+- * device that fails). */
++ * streaming interface (or, with FELUCCA_USB_HOST_MSC, a bulk-only mass-storage one, with FELUCCA_USB_HOST_HID a HID one)
++ * select it (uh.found = its address, for device uh.slot). UH_DEV_MIDI, UH_DEV_MSC, UH_DEV_HID, or UH_DEV_NONE (0: including
++ * a hub below depth 0 and a device that fails). */
+ #define UH_ADDR_TRIES 3u                                /* SET_ADDRESS tried again after a reset, at most */
+ static int uh_probe(uint8_t depth, uh_midi_t *m)
+ {
+@@ -387,7 +430,23 @@ static int uh_probe(uint8_t depth, uh_midi_t *m)
+     if (cls == 9u)                                      /* a hub */
+         return FELUCCA_USB_HOST_HUB && depth == 0u ? uh_hub_probe(addr, mps, uh_cfg[5], m) : 0;
+     if (!FELUCCA_USB_HOST_MIDI || !uh_parse_midi(uh_cfg, total, m)) {
+-#if FELUCCA_USB_HOST_MSC
++#if FELUCCA_USB_HOST_HID
++        uint16_t words;
++        if (!uh_parse_hid(uh_cfg, total, m, &words) || uh_ctl(addr, 0x00, 9, m->cfg, 0, 0, 0, mps) < 0)
++            return UH_DEV_NONE;                         /* (SET_CONFIGURATION refused) */
++        uh_hid_id = uh_ctl(addr, 0x80, 6, 0x0100, 0, 18, uh_cfg, mps) >= 12 ?
++                    (uint32_t)uh_cfg[9] << 24 | (uint32_t)uh_cfg[8] << 16 | (uint32_t)uh_cfg[11] << 8 | uh_cfg[10] : 0u;
++#if FELUCCA_USB_HOST_NAME
++        uh_name_read(addr, mps, uh_d[uh.slot].name);
++#endif
++        /* what a host asks of it next, in case it waits for that (as TinyUSB's hid_host.c does, process_set_config):
++         * SET_IDLE(0), which a device may refuse, and its report descriptor, not used here. Neither has to succeed */
++        uh_ctl(addr, 0x21, 0x0A, 0, m->iface, 0, 0, mps);
++        if (words)
++            uh_ctl(addr, 0x81, 6, 0x2200, m->iface, words > sizeof uh_cfg ? (uint16_t)sizeof uh_cfg : words, uh_cfg, mps);
++        uh.found = addr;
++        return UH_DEV_HID;
++#elif FELUCCA_USB_HOST_MSC
+         uh_msc_t ms;
+         if (!uh_parse_msc(uh_cfg, total, &ms) || uh_ctl(addr, 0x00, 9, ms.cfg, 0, 0, 0, mps) < 0)
+             return UH_DEV_NONE;                         /* (SET_CONFIGURATION refused) */
+@@ -621,6 +680,15 @@ static int uh_device_up(uint32_t i, int cls, const uh_midi_t *m)
+         uh.msg = UH_MSG_MSC;
+         return 1;
+     }
++#endif
++#if FELUCCA_USB_HOST_HID
++    uh_d[i].hid = cls == UH_DEV_HID;                    /* (before its endpoint runs) */
++    if (cls == UH_DEV_HID) {
++        uh_hid_r = uh_hid_w;                            /* nothing of a device before it */
++        uh_start_ep(i, m);
++        uh.msg = UH_MSG_HID;
++        return 1;
++    }
+ #endif
+     if (FELUCCA_USB_HOST_MIDI && cls == UH_DEV_MIDI) {
+         uh_start_ep(i, m);
+@@ -814,7 +882,7 @@ static void usb_host_task(uint32_t now)
+         usb.suspended = 0;
+         uh_session_end();
+         uh.fault = 0;
+-        uh.tried = 0;
++        uh.tried = uh.again = 0;
+         if (uh.want) {
+ #if FELUCCA_UAC
+             uac_stream(0);
+@@ -854,7 +922,7 @@ static void usb_host_task(uint32_t now)
+         return;
+     if (uh.fault) {                                     /* stall, or the controller stopped answering (TIMER5 cleared run) */
+         uh_session_end();
+-        uh.fault = 0;
++        uh.fault = uh.again = 0;
+         uh_host_up();
+         uh.retry_ms = now + 500u;
+         uh.msg = UH_MSG_LOST;
+@@ -873,7 +941,7 @@ static void usb_host_task(uint32_t now)
+         uh.seen = 0;
+         if (uh.line_idle < 5u) uh.line_idle++;
+         if (uh.line_idle >= 5u) {                       /* debounce root disconnect while idle too */
+-            uh.tried = 0;
++            uh.tried = uh.again = 0;
+             uh.hub_addr = 0;
+         }
+         return;
+@@ -899,6 +967,13 @@ static void usb_host_task(uint32_t now)
+         return;
+     }
+     uh.seen = 0;
++    if (!uh.again && !(sie_rd(S_DEVCTL) & 1u)) {        /* no session: the controller may answer nothing while no cable is in (as in
++                                                         * usb_retry), and uh_host_up's writes are lost then. Once more, with the
++                                                         * device there; once only, should the bit never read back */
++        uh.again = 1;
++        uh_host_up();
++        return;
++    }
+     uh_connect();
+ }
+ 
+@@ -982,6 +1057,21 @@ static int uh_rx_take(uh_dev_t *e, uint32_t i)
+     if (n > 64u)
+         n = 64u;
+     fm1_usb_rx_sync();
++#if FELUCCA_USB_HOST_HID
++    if (e->hid) {                                       /* a report, whole (an empty packet is none) */
++        uint32_t w = uh_hid_w;
++        if (UH_HID_N - (w - uh_hid_r) < n + 1u)
++            return 0;                                   /* no room for it: it stays, retried next poll */
++        if (n) {
++            uh_hid_q[w % UH_HID_N] = (uint8_t)n;
++            for (k = 0; k < n; k++)
++                uh_hid_q[(w + 1u + k) % UH_HID_N] = rx[k];
++            RING_PUBLISH();
++            uh_hid_w = w + 1u + n;
++            e->events++;
++        }
++    } else
++#endif
+ #if FELUCCA_USB_HOST_RAW
+     if (e->raw) {                                       /* the application's: every packet as it came (usb_host_raw) */
+         if (UH_RAW_N - (e->raw_w - e->raw_r) < 16u)
+@@ -1093,8 +1183,8 @@ static void uh_poll(void)
+         return;                                         /* a mass-storage session's endpoints are the main loop's: the
+                                                          * cable above is all this poll watches for it */
+ #endif
+-    if (!FELUCCA_USB_HOST_MIDI)
+-        return;                                         /* (no MIDI device's endpoints to poll) */
++    if (!FELUCCA_USB_HOST_MIDI && !FELUCCA_USB_HOST_HID)
++        return;                                         /* (no MIDI or HID device's endpoints to poll) */
+ #if UH_DEVS == 1
+     sie_wr(S_INDEX, 1);
+     (void)uh_service(0);
+diff --git a/bsp/chip/usb_host_desc.h b/bsp/chip/usb_host_desc.h
+index 40a6574..7c97863 100644
+--- a/bsp/chip/usb_host_desc.h
++++ b/bsp/chip/usb_host_desc.h
+@@ -8,12 +8,16 @@
+  *                   IN and/or OUT endpoints (an output-only synth is usable too)
+  *   uh_midi_ok      one USB-MIDI event packet -> 1 when it is a channel message or a clock / transport byte
+  *   uh_parse_msc    a configuration descriptor -> a bulk-only mass-storage interface and its two bulk endpoints
+- *                   (FELUCCA_USB_HOST_MSC; after MDJ's, see NOTICE) */
++ *                   (FELUCCA_USB_HOST_MSC; after MDJ's, see NOTICE)
++ *   uh_parse_hid    a configuration descriptor -> a HID interface and its interrupt IN endpoint (FELUCCA_USB_HOST_HID) */
+ #pragma once
+ #include <stdint.h>
+ #ifndef FELUCCA_USB_HOST_MSC
+ #define FELUCCA_USB_HOST_MSC 0                          /* the mass-storage class (usb_host.c) */
+ #endif
++#ifndef FELUCCA_USB_HOST_HID
++#define FELUCCA_USB_HOST_HID 0                          /* the HID class: game controllers (usb_host.c) */
++#endif
+ 
+ typedef struct {
+     uint8_t found;               /* a usable endpoint of a MIDI streaming interface was found */
+@@ -140,3 +144,46 @@ static int uh_parse_msc(const uint8_t *d, uint32_t len, uh_msc_t *m)
+     return m->found;
+ }
+ #endif
++
++#if FELUCCA_USB_HOST_HID
++/* A game controller's (or keyboard's) interface: the first of class 3 (HID), alternate setting 0, with an interrupt IN
++ * endpoint of at most 64 bytes, which goes into m as a MIDI endpoint's would (uh_start_ep starts either). Its OUT endpoint,
++ * if it has one, is left alone (m->out_ep 0). *words: the length of its report descriptor as its HID descriptor gives it,
++ * 0 if there is none. d / len: the descriptor as read, possibly cut short (a descriptor that does not fit is ignored). */
++static int uh_parse_hid(const uint8_t *d, uint32_t len, uh_midi_t *m, uint16_t *words)
++{
++    uint32_t i = 0;
++    uint8_t cfg = 0, hid = 0;
++    *m = (uh_midi_t){0};
++    *words = 0;
++    while (i + 2u <= len) {
++        uint32_t l = d[i];
++        if (l < 2u || i + l > len)
++            break;
++        if (d[i + 1] == 2u && l >= 9u) {
++            cfg = d[i + 5];
++        } else if (d[i + 1] == 4u && l >= 9u) {
++            hid = d[i + 5] == 3u && d[i + 3] == 0u;
++            m->cfg = cfg;
++            m->iface = d[i + 2];
++            *words = 0;
++        } else if (d[i + 1] == 0x21u && l >= 9u && hid) {
++            if (d[i + 6] == 0x22u)                      /* (the first class descriptor it lists: the report descriptor) */
++                *words = (uint16_t)(d[i + 7] | d[i + 8] << 8);
++        } else if (d[i + 1] == 5u && l >= 7u && hid) {
++            uint8_t ea = d[i + 2];
++            uint16_t mps = (uint16_t)(d[i + 4] | d[i + 5] << 8);
++            if ((ea & 0x80u) && (ea & 15u) && !(ea & 0x70u) && (d[i + 3] & 3u) == 3u && d[i + 6] && mps && mps <= 64u) {
++                m->in_ep = ea & 0x0Fu;
++                m->in_type = 3u;
++                m->in_interval = d[i + 6];
++                m->in_mps = mps;
++                m->found = 1;
++                break;
++            }
++        }
++        i += l;
++    }
++    return m->found;
++}
++#endif
+diff --git a/bsp/docs/USB_HOST.md b/bsp/docs/USB_HOST.md
+index e7133d7..a87e642 100644
+--- a/bsp/docs/USB_HOST.md
++++ b/bsp/docs/USB_HOST.md
+@@ -77,6 +77,16 @@ The class's commands are the caller's (SCSI in CBWs). The transport, main loop o
+ 
+ The port gives no 5 V: a stick or reader needs a powered OTG Y-cable or a powered hub.
+ 
++## Game controllers
++
++With `FELUCCA_USB_HOST_HID=1` (off by default; one device, no mass storage) a device with no MIDI interface but a HID one
++that has an interrupt IN endpoint of at most 64 bytes is run too: `usb_host_message()` reports `UH_MSG_HID`,
++`usb_host_id()` gives its vendor << 16 | product, and `usb_host_report(p, room)` its input reports, whole and as they
++came, oldest first. 1,024 bytes of them wait (`UH_HID_N`, a length byte before each); when the next does not fit it stays
++in the endpoint. Behind a hub a HID device is preferred to a MIDI one. The report descriptor is asked for, since hosts do,
++and not used: the caller knows its device. Nothing is sent to the device. Tried against the model only (`host-hid` in
++`tests/run_usb_host_tests.sh`), not yet on an FM-1.
++
+ ## Devices and power
+ 
+ Full-speed USB MIDI 1.0 streaming interfaces, bulk or interrupt IN and/or OUT, are
+@@ -90,6 +100,10 @@ CC wiring and power negotiation depend on the board and adapter. Low-speed devic
+ nested hubs, MIDI 2.0, controller SysEx and device-specific LED protocols are not
+ supported. While one device is active, another hub port is not scanned.
+ 
++A port made a host with nothing plugged in is set up once more when a device appears and `DEVCTL` shows no
++session: as a device the controller answers nothing without a cable, and whether it takes the host's set-up then is
++not known.
++
+ Unsupported or unresponsive direct devices are probed once per attachment; unplug/replug
+ or toggle host mode to try again. Idle hubs remain configured and check one port's
+ connection-change status every 100 ms, probing only changed connections. Empty hubs
+diff --git a/bsp/tests/run_usb_host_tests.sh b/bsp/tests/run_usb_host_tests.sh
+index 4ef48fe..93e2352 100755
+--- a/bsp/tests/run_usb_host_tests.sh
++++ b/bsp/tests/run_usb_host_tests.sh
+@@ -10,7 +10,7 @@ SANITIZE=${USB_TEST_SANITIZE--fsanitize=address,undefined}
+ D="-DTEST_HOST=0 -DTEST_UAC=1"
+ # desc-*: the device descriptors in an option set. TEST_GOLDEN_* are the CRC-32s the bsp built before
+ # FELUCCA_UAC_MIDI_LAST (with it and FELUCCA_UAC_IAD 0, a build's descriptors stay byte for byte).
+-for mode in host host-audio host-name host-msc host-msc-name host-msc-noraw host-msc-only host-two host-two-msc \
++for mode in host host-audio host-name host-msc host-msc-name host-msc-noraw host-msc-only host-two host-two-msc host-hid \
+         device loader \
+         desc-midi desc-in desc-in-cdc desc-in-cdc1 desc-in-48k desc-asfirst desc-out desc-out-asfirst-cdc \
+         desc-out-48k-asfirst desc-last desc-last-cdc desc-last-cdc1 desc-last-48k desc-last-out \
+@@ -26,6 +26,7 @@ for mode in host host-audio host-name host-msc host-msc-name host-msc-noraw host
+         host-msc-only) flags="-DFELUCCA_USB_HOST_MSC=1 -DFELUCCA_USB_HOST_RAW=0 -DFELUCCA_USB_HOST_MIDI=0 -DFELUCCA_USB_HOST_HUB=0" ;;
+         host-two) flags="-DFELUCCA_USB_HOST_NAME=1 -DFELUCCA_USB_HOST_DEVS=2" ;;
+         host-two-msc) flags="-DFELUCCA_USB_HOST_NAME=1 -DFELUCCA_USB_HOST_DEVS=2 -DFELUCCA_USB_HOST_MSC=1" ;;
++        host-hid) flags="-DFELUCCA_USB_HOST_HID=1 -DFELUCCA_USB_HOST_NAME=1" ;;
+         device) flags="-DTEST_HOST=0" ;;
+         loader) flags="-DFELUCCA_LOADER=1" ;;
+         desc-midi) flags="-DTEST_HOST=0 -DTEST_GOLDEN_PLAIN=0xD8A90D6A -DTEST_GOLDEN_CDC=0xB0107332" ;;
+diff --git a/bsp/tests/usb_host_test.c b/bsp/tests/usb_host_test.c
+index 54b1f5f..c3c1863 100644
+--- a/bsp/tests/usb_host_test.c
++++ b/bsp/tests/usb_host_test.c
+@@ -16,7 +16,7 @@
+ #include "../chip/fm1_usb.h"
+ 
+ /* ------------------------------------------------------- the devices --- */
+-enum { KBD, HUB, STICK, HID, SYN, NDEV };   /* SYN: a second MIDI device (the two-device tests) */
++enum { KBD, HUB, STICK, HID, SYN, PAD, NDEV };   /* SYN: a second MIDI device (the two-device tests); PAD: a game controller */
+ /* a device the host does not run: the stick, unless the host takes sticks (FELUCCA_USB_HOST_MSC), then a HID keyboard */
+ #if FELUCCA_USB_HOST_MSC
+ #define UNSUP HID
+@@ -34,6 +34,16 @@ typedef struct {
+ } dev_t_;
+ static dev_t_ dev[NDEV];
+ static uint8_t kbd_cfg[128], stick_cfg[64], hub_cfg[32], syn_cfg[328];
++/* the game controller: what the HS-WU025 adapter is by macOS's registry (0079:1846, one HID interface, two endpoints, reports
++ * of 10 bytes); its endpoints' sizes and interval and its report descriptor's length are made up */
++#define PAD_WORDS 300u
++static const uint8_t pad_cfg[] = {9, 2, 41, 0, 1, 1, 0, 0x80, 250, 9, 4, 0, 0, 2, 3, 0, 0, 0,
++                                  9, 0x21, 0x11, 1, 0, 1, 0x22, PAD_WORDS & 255u, PAD_WORDS >> 8,
++                                  7, 5, 0x02, 3, 64, 0, 4, 7, 5, 0x81, 3, 64, 0, 2};
++static uint32_t pad_idle, pad_words;    /* SET_IDLE and its report descriptor asked for */
++static uint8_t pad_refuses;             /* it answers neither */
++static uint8_t pad_q[8][64], pad_n[8];  /* its reports */
++static uint32_t pad_head, pad_tail;
+ static uint16_t kbd_cfg_len;
+ static int root;                        /* the device on the root port, -1 none */
+ static uint8_t str_on;                  /* the devices answer string requests (the keyboard has a product string) */
+@@ -102,6 +112,7 @@ static void devices_init(void)
+     dev[HID] = (dev_t_){.present = 1, .cls = 0, .mps0 = 8, .cfgd = hid, .cfglen = 25};
+     build_syn_cfg();
+     dev[SYN] = (dev_t_){.present = 1, .cls = 0, .mps0 = 64, .cfgd = syn_cfg, .cfglen = sizeof syn_cfg};
++    dev[PAD] = (dev_t_){.present = 1, .cls = 0, .mps0 = 64, .cfgd = pad_cfg, .cfglen = sizeof pad_cfg};
+     root = -1;
+     dflt = 0;
+ }
+@@ -124,6 +135,7 @@ static uint32_t addr_until;              /* SET_ADDRESS unanswered before this m
+ static uint32_t frames_after;            /* no frames go out until root resets pass this (the FM-1's first reset) */
+ static uint32_t slow_port, slow_port_until;   /* the device on hub port slow_port answers nothing before this many port resets */
+ static uint8_t devctl_ls;               /* the device is low speed */
++static uint8_t deaf, no_session;        /* the controller does not answer while nothing is plugged in; its session bit never reads back */
+ static uint32_t ctl_requests, setup_requests, rx_toggle_clears;
+ static uint32_t tx_toggle_clears, off_count;
+ static uint32_t root_resets, host_attaches, port_resets[8];
+@@ -352,6 +364,8 @@ static int answer(dev_t_ *d, const uint8_t *s)
+     if (rt == 0x80 && rq == 6 && (val >> 8) == 1) {
+         d->seen_probe++;
+         uint8_t dd[18] = {18, 1, 0x00, 0x02, d->cls, 0, 0, d->mps0, 0x09, 0x12, 1, 0, 0, 1, 1, 2, 0, 1};
++        if (d == &dev[PAD])
++            dd[8] = 0x79, dd[9] = 0x00, dd[10] = 0x46, dd[11] = 0x18;
+         memcpy(rsp, dd, 18);
+         n = 18;
+     } else if (rt == 0x80 && rq == 6 && (val >> 8) == 2) {
+@@ -363,8 +377,8 @@ static int answer(dev_t_ *d, const uint8_t *s)
+             static const uint8_t langs[4] = {4, 3, 0x09, 0x04};
+             memcpy(rsp, langs, 4);
+             n = 4;
+-        } else if ((val & 0xFFu) == 2 && idx == 0x0409 && (d == &dev[KBD] || d == &dev[SYN])) {
+-            const char *str = d == &dev[SYN] ? "Test Synth" : str_product;
++        } else if ((val & 0xFFu) == 2 && idx == 0x0409 && (d == &dev[KBD] || d == &dev[SYN] || d == &dev[PAD])) {
++            const char *str = d == &dev[SYN] ? "Test Synth" : d == &dev[PAD] ? "Controller Adapter" : str_product;
+             for (i = 0; str[i]; i++) {
+                 rsp[2 + 2 * i] = (uint8_t)str[i];
+                 rsp[3 + 2 * i] = str[i] == '\x01' ? 0x20 : 0;   /* (\x01: a non-ASCII character, U+2001) */
+@@ -382,6 +396,15 @@ static int answer(dev_t_ *d, const uint8_t *s)
+     } else if (rt == 0x02 && rq == 1 && val == 0 && d == &dev[STICK]) {   /* CLEAR_FEATURE(ENDPOINT_HALT) */
+         bot_clear(idx);
+ #endif
++    } else if (rt == 0x21 && rq == 0x0A && val == 0 && idx == 0 && len == 0 && d == &dev[PAD] && d->cfg) {   /* SET_IDLE */
++        pad_idle++;
++        if (pad_refuses)
++            return 0;
++    } else if (rt == 0x81 && rq == 6 && val == 0x2200 && idx == 0 && d == &dev[PAD] && d->cfg) {   /* its report descriptor */
++        pad_words += len == PAD_WORDS;
++        if (pad_refuses)
++            return 0;
++        memset(rsp, 0xC0, n = PAD_WORDS);
+     } else if (rt == 0xA0 && rq == 6 && val == 0x2900 && d->ports) {
+         uint8_t hd[9] = {9, 0x29, d->ports, 0, 0, 10, 0, 0, 0xFF};
+         memcpy(rsp, hd, 9);
+@@ -454,6 +477,8 @@ static void deliver_rx_ep(uint32_t ep)   /* an IN request is pending on EP1 / EP
+         q = rx_q; qn = rx_n; head = &rx_head; tail = &rx_tail;
+     } else if (d == &dev[SYN]) {
+         q = syn_q; qn = syn_n; head = &syn_head; tail = &syn_tail;
++    } else if (d == &dev[PAD] && d->cfg && regs[ep][26] == (3u << 4 | 1u)) {   /* (asked on its interrupt endpoint 1) */
++        q = pad_q; qn = pad_n; head = &pad_head; tail = &pad_tail;
+     } else {
+         return;
+     }
+@@ -476,6 +501,8 @@ static void deliver_rx(void) { deliver_rx_ep(1); }
+ static int csr0_rx_kept;                                /* EP0 as the device's: writing 0 clears SentStall only */
+ static void mock_write(uint32_t r, uint32_t v)
+ {
++    if (deaf && !line_state)
++        return;                                         /* lost */
+     if (r == 14) {
+         index_reg = (uint8_t)v;
+     } else if (csr0_rx_kept && index_reg == 0 && r == 17 && !v) {
+@@ -572,7 +599,7 @@ static uint32_t mock_dt(void)
+         deliver_rx();                                   /* (the stick answers a request the host is still making) */
+ #endif
+     if (r == 15)
+-        return devctl_ls ? 0x20u : 0x40u;
++        return (devctl_ls ? 0x20u : 0x40u) | (no_session ? 0u : common[15] & 1u);
+     if (r == 12 || r == 13) {                           /* FRAME1, FRAME2: on by one a read once frames go out */
+         static uint32_t frame_n;
+         return root_resets > frames_after && r == 12 ? (uint8_t)++frame_n : 0u;
+@@ -592,6 +619,7 @@ static void mock_host_attach(void *p) { host_attaches++; ep_radr[0] = p; USB_CON
+ static uint32_t mock_one(void) { return 1; }
+ static uint32_t mock_zero(void) { return 0; }
+ static uint32_t mock_line(void) { return line_state; }
++static uint32_t mock_done(void) { return !deaf || line_state; }
+ static void fm1_delay_ms(uint32_t ms) { (void)ms; }
+ 
+ #define fm1_usb_ep_enable mock_enable
+@@ -604,7 +632,7 @@ static void fm1_delay_ms(uint32_t ms) { (void)ms; }
+ #define fm1_usb_ep4_send(p, n) mock_send(4, p, n)
+ #define fm1_usb_rx_sync mock_nop
+ #define fm1_usb_sie_on mock_one
+-#define fm1_usb_sie_done mock_one
++#define fm1_usb_sie_done mock_done
+ #define fm1_usb_sie_wr_start mock_write
+ #define fm1_usb_sie_rd_start mock_rd
+ #define fm1_usb_sie_data mock_dt
+@@ -933,13 +961,14 @@ static void connect(int which)
+ {
+     devices_init();
+     root = which;
+-    bus_dead = devctl_ls = ep0_timeout = 0;
++    bus_dead = devctl_ls = ep0_timeout = deaf = no_session = 0;
+     slow_until = addr_until = frames_after = 0;
+     memset(common, 0, sizeof common);
+     memset(regs, 0, sizeof regs);
+     dflt = 0;
+     rx_head = rx_tail = 0;
+     syn_head = syn_tail = 0;
++    pad_head = pad_tail = pad_idle = pad_words = pad_refuses = 0;
+     check_faddr = isr_in_waits = 0;
+     nak_timeouts = 0;
+     mi_r = mi_w = 0;
+@@ -1309,6 +1338,50 @@ static void test_no_frames(void)
+     printf("USB host: no frames after the first reset: reset again before asking, found: OK\n");
+ }
+ 
++/* the port made a host while nothing is plugged in, by a controller that takes nothing then: set up again once a device is there */
++static void test_set_up_unplugged(void)
++{
++    uint32_t k;
++    connect(UNSUP);
++    line_state = 0;
++    deaf = 1;
++    host_on();
++    assert(!enumerate() && host_attaches == 1 && !common[15]);
++    line_state = 2;
++    assert(!enumerate() && uh.msg == UH_MSG_NOMIDI && host_attaches == 2 && root_resets == 1);   /* one that is not run: once */
++    line_state = 0;
++    memset(common, 0, sizeof common);
++    assert(!enumerate() && host_attaches == 2);
++    bus_reset();
++    root = KBD;                                         /* a keyboard in its place */
++    for (k = 0; k < 2; k++) {
++        line_state = 2;
++        assert(enumerate() && uh.msg == UH_MSG_MIDI && host_attaches == 3u + 2u * k);
++        bus_dead = 1;
++        line_state = 0;
++        memset(common, 0, sizeof common);
++        poll_n(40);
++        fm1_ms += 20;
++        usb_host_task(fm1_ms);
++        assert(uh.msg == UH_MSG_LOST && host_attaches == 4u + 2u * k);
++        assert(k || !enumerate());                      /* unplugged for a while, then for a moment only */
++        bus_dead = 0;
++        bus_reset();
++    }
++    line_state = 2;
++    assert(enumerate() && uh.msg == UH_MSG_MIDI && host_attaches == 7);
++    usb_host_switch(0); usb_host_task(fm1_ms); uh.msg = 0;
++    connect(UNSUP);                                     /* a session bit that never reads back: set up once more, then asked as ever */
++    no_session = 1;
++    host_on();
++    assert(!enumerate() && uh.msg == UH_MSG_NOMIDI && host_attaches == 2 && root_resets == 1);
++    usb_host_switch(0); usb_host_task(fm1_ms); uh.msg = 0;
++    usb.config = 1;                                     /* the port a computer's again: not set up until it does so */
++    usb_start();
++    assert(usb.up && !usb.config);
++    printf("USB host: made a host with nothing plugged in, a controller that takes nothing then: found: OK\n");
++}
++
+ static void test_failed_probe(void)
+ {
+     connect(-1);                                      /* a powered line with nothing answering EP0 */
+@@ -1516,6 +1589,195 @@ static void test_endpoint_selection(void)
+     puts("USB host: output-only synth, input-only controller, alternate boundaries, protocol/packet validation: OK");
+ }
+ 
++#if FELUCCA_USB_HOST_HID
++/* ---------------------------------------------------- game controllers --- */
++static void host_off(void)
++{
++    usb_host_switch(0);
++    usb_host_task(fm1_ms);
++    assert(!uh.on && !uh.run && !usb_host_id());
++    uh.msg = 0;
++}
++
++/* report number k: 1 to 64 bytes that tell which it is */
++static uint32_t pad_report(uint32_t k, uint8_t *r)
++{
++    uint32_t i, n = k % 7u ? 10u : 1u + k / 7u % 64u;
++    for (i = 0; i < n; i++)
++        r[i] = (uint8_t)(k * 31u + i * 7u + (k >> 8));
++    return n;
++}
++static void push_report(uint32_t k)
++{
++    assert(pad_head - pad_tail < 8u);
++    pad_n[pad_head % 8] = (uint8_t)pad_report(k, pad_q[pad_head % 8]);
++    pad_head++;
++}
++static void read_report(uint32_t k)     /* the next one the host has is number k, whole */
++{
++    uint8_t r[64], want[64];
++    uint32_t n = pad_report(k, want);
++    assert(usb_host_report(r, sizeof r) == n && !memcmp(r, want, n));
++}
++
++static void test_hid_parse(void)
++{
++    uh_midi_t m;
++    uint16_t words;
++    uint8_t d[64];
++    uint32_t cut;
++    assert(uh_parse_hid(pad_cfg, sizeof pad_cfg, &m, &words) && words == PAD_WORDS);
++    assert(m.found && m.cfg == 1 && m.iface == 0 && m.alt == 0 && m.in_ep == 1 && m.in_type == 3 && m.in_interval == 2 &&
++           m.in_mps == 64 && !m.out_ep);
++    assert(!uh_parse_midi(pad_cfg, sizeof pad_cfg, &m));
++    assert(!uh_parse_hid(kbd_cfg, kbd_cfg_len, &m, &words) && !uh_parse_hid(stick_cfg, 32, &m, &words) &&
++           !uh_parse_hid(hub_cfg, 25, &m, &words));
++    for (cut = 0; cut < sizeof pad_cfg; cut++)          /* cut short anywhere: not taken, nothing read past it */
++        assert(!uh_parse_hid(memcpy(d + sizeof d - cut, pad_cfg, cut), cut, &m, &words));
++#define PAD_WITH(at, v) (memcpy(d, pad_cfg, sizeof pad_cfg), d[at] = (v), uh_parse_hid(d, sizeof pad_cfg, &m, &words))
++    assert(PAD_WITH(14, 3) && !PAD_WITH(14, 0xFF));     /* another class */
++    assert(!PAD_WITH(12, 1));                           /* an alternate setting that nobody selects */
++    assert(!PAD_WITH(37, 2) && !PAD_WITH(36, 0x01) && !PAD_WITH(36, 0x80));   /* bulk; OUT; endpoint 0 */
++    assert(!PAD_WITH(38, 65) && !PAD_WITH(38, 0) && !PAD_WITH(39, 1) && !PAD_WITH(40, 0));   /* sizes; no interval */
++    assert(!PAD_WITH(18, 0));                           /* a zero-length descriptor ends the walk */
++    assert(PAD_WITH(24, 0x23) && !words);               /* no report descriptor named: none asked for */
++#undef PAD_WITH
++    puts("USB host: a game controller's descriptors: OK");
++}
++
++static void test_hid(int via_hub)       /* behind the hub beside a MIDI device on the port before it */
++{
++    uint8_t r[64], small[4] = {0};
++    uint32_t wrote = 0, read = 0, held, i;
++    connect(via_hub ? HUB : PAD);
++    if (via_hub) {
++        dev[HUB].port_dev[1] = KBD + 1;
++        dev[HUB].port_dev[3] = PAD + 1;
++    }
++    str_on = 1;
++    host_on();
++    assert(!usb_host_id() && enumerate() && uh.msg == UH_MSG_HID && usb_host_connected());
++    uh.msg = 0;
++    assert(usb_host_id() == 0x00791846u && dev[PAD].cfg == 1 && uh_d[0].dev == dev[PAD].addr && common[0] == dev[PAD].addr);
++    assert(pad_idle == 1 && pad_words == 1 && regs[1][27] == 2);   /* asked once each; its own interval */
++#if FELUCCA_USB_HOST_NAME
++    assert(!strcmp(usb_host_name(), "Controller Adapter"));
++#endif
++    assert(!usb_midi_out_ready() && !midi_out_try(0x643c9009u) && !usb_host_report(r, sizeof r));
++
++    while (wrote < 5)
++        push_report(wrote++);
++    poll_n(12);
++    assert(mi_r == mi_w);                               /* none of it is MIDI */
++    while (read < 5)
++        read_report(read++);
++    assert(!usb_host_report(r, sizeof r));
++
++    pad_n[pad_head++ % 8] = 0;                          /* an empty packet is no report */
++    push_report(wrote++);
++    push_report(wrote++);
++    poll_n(8);
++    pad_report(read, r);
++    assert(usb_host_report(small, 3) == pad_report(read++, r) && !memcmp(small, r, 3) && !small[3]);   /* room for less: cut, */
++    read_report(read++);                                /* and the one after it is whole */
++
++    /* nobody reads: the ring fills, the next report stays in the endpoint, the device is not asked; then all come, in order */
++    for (i = 0; i < 400u; i++) {
++        if (pad_head - pad_tail < 8u)
++            push_report(wrote++);
++        poll_n(1);
++    }
++    held = wrote - read;
++    assert(held > 60u && pad_head - pad_tail == 8u && uh.run && uh_hid_w - uh_hid_r <= UH_HID_N && uh_hid_w - uh_hid_r > UH_HID_N - 65u);
++    while (read < wrote) {
++        read_report(read++);
++        poll_n(1);
++    }
++    for (i = 0; i < 20000u; i++) {                      /* many times round the ring, read in fits */
++        if (pad_head - pad_tail < 8u)
++            push_report(wrote++);
++        poll_n(1);
++        if (i % 97u > 60u)
++            while (read < wrote - (pad_head - pad_tail) - (regs[1][20] & 1u))
++                read_report(read++);
++    }
++    assert(uh_hid_w > 40u * UH_HID_N);
++    while (read < wrote) {
++        poll_n(1);
++        if (uh_hid_w != uh_hid_r)
++            read_report(read++);
++    }
++    for (i = 0; i < 93u; i++) {                         /* 93 reports of 10 bytes and their lengths leave 1 byte: too little */
++        pad_n[pad_head++ % 8] = 10;                     /* for a report of 1 */
++        poll_n(2);
++    }
++    pad_n[pad_head++ % 8] = 1;
++    poll_n(6);
++    assert(uh_hid_w - uh_hid_r == 1023u && (regs[1][20] & 1u));
++    assert(usb_host_report(r, sizeof r) == 10u);
++    poll_n(2);
++    for (i = 0; i < 92u; i++)
++        assert(usb_host_report(r, sizeof r) == 10u);
++    assert(usb_host_report(r, sizeof r) == 1u && !usb_host_report(r, sizeof r));
++
++    /* the cable goes with reports waiting: they are not given, and not after it is plugged in again */
++    push_report(wrote++);
++    poll_n(4);
++    assert(uh_hid_w != uh_hid_r);
++    bus_dead = 1;
++    line_state = 0;
++    poll_n(40);
++    assert(uh.fault && !usb_host_report(r, sizeof r) && !usb_host_id());
++    fm1_ms += 20;
++    usb_host_task(fm1_ms);
++    assert(uh.msg == UH_MSG_LOST && !usb_host_report(r, sizeof r));
++    uh.msg = 0;
++    bus_dead = 0;
++    bus_reset();
++    line_state = 2;
++    pad_head = pad_tail = 0;
++    assert(enumerate() && uh.msg == UH_MSG_HID && usb_host_id() == 0x00791846u && !usb_host_report(r, sizeof r));
++    push_report(7);
++    poll_n(4);
++    read_report(7);
++    host_off();
++    printf("USB host: a game controller %s: found, its reports whole and in order, a full ring, unplug, replug: OK\n",
++           via_hub ? "behind a hub, before a MIDI device" : "direct");
++}
++
++static void test_hid_others(void)
++{
++    uint8_t r[64];
++    connect(PAD);                                       /* refuses SET_IDLE and its report descriptor: runs all the same */
++    pad_refuses = 1;
++    host_on();
++    assert(enumerate() && uh.msg == UH_MSG_HID && pad_idle && pad_words);
++    push_report(3);
++    poll_n(4);
++    read_report(3);
++    host_off();
++    connect(HID);                                       /* a HID keyboard, 8 bytes a packet on EP0 */
++    host_on();
++    assert(enumerate() && uh.msg == UH_MSG_HID && usb_host_id() == 0x12090001u);
++    host_off();
++    connect(KBD);                                       /* a MIDI device is one as before */
++    host_on();
++    assert(enumerate() && uh.msg == UH_MSG_MIDI && !usb_host_id());
++    push_packet(0x643C9009u);
++    poll_n(4);
++    assert(mi_w == mi_r + 1u && !usb_host_report(r, sizeof r));
++    host_off();
++    connect(PAD);
++    devctl_ls = 1;                                      /* a low-speed one is not run, and said to be that */
++    host_on();
++    assert(!enumerate() && uh.msg == UH_MSG_LOW);
++    host_off();
++    str_on = 0;
++    str_reads = 0;
++    puts("USB host: a controller that refuses requests, a HID keyboard, a MIDI device, a low-speed controller: OK");
++}
++#endif
++
+ static void test_device_mode_untouched(void)
+ {
+     /* with the host off, usb_poll is the device driver and usb_host_task does nothing */
+@@ -1884,6 +2146,14 @@ static void test_two_devices_drive_preferred(void)
+ int main(void)
+ {
+     devices_init();
++#if FELUCCA_USB_HOST_HID
++    assert(uh_prefer == UH_DEV_HID);
++    test_hid_parse();
++    test_hid(0);
++    test_hid(1);
++    test_hid_others();
++    uh_prefer = UH_DEV_MIDI;                            /* (the tests below count the resets of a MIDI device's port) */
++#endif
+     test_parse();
+     test_device_mode_untouched();
+ #if FELUCCA_USB_HOST_MIDI && FELUCCA_USB_HOST_HUB      /* (MIDI devices, many behind a hub) */
+@@ -1899,6 +2169,7 @@ int main(void)
+     test_slow_device();
+     test_addr_after_reset();
+     test_no_frames();
++    test_set_up_unplugged();
+     test_hub_synth_unplug();
+     test_host_output(0);
+     test_host_output(1);

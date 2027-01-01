@@ -124,7 +124,7 @@ PAGE = [
 def copy(file='README.md', old='', new=''):
     to = os.path.join(tempfile.mkdtemp(prefix='broken-bongos-'), 'copy')
     big = [os.path.join('page', 'vendor'), 'recordings']
-    shutil.copytree(ROOT, to, ignore=lambda d, names: [n for n in names if n in ('.git', 'docs', '__pycache__') or os.path.relpath(os.path.join(d, n), ROOT) in big])
+    shutil.copytree(ROOT, to, ignore=lambda d, names: [n for n in names if n in ('.git', 'docs', '__pycache__', 'fm1') or os.path.relpath(os.path.join(d, n), ROOT) in big])
     for name in big:
         os.symlink(os.path.join(ROOT, name), os.path.join(to, name))
     with open(os.path.join(to, file), encoding='utf-8') as f:

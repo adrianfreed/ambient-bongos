@@ -1,0 +1,8 @@
+# fetched by get-base.sh, and what the build makes
+base/
+base.new/
+app/build/
+app/web/
+firmware.json
+build/
+__pycache__/

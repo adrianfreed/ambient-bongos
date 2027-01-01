@@ -101,6 +101,8 @@ It was tested on the Mac. It hasn't been tested yet with two adapters at once, o
 has to do: a second of sound takes 0.30 billion instructions with nobody playing, and 0.65 billion with four sets struck 40 times a second as hard
 as can be (counted on an Apple M5 with node 25; `test/render.mjs` says how).
 
+[`fm1/`](fm1/README.md) is the piece on an M-VAVE FM-1, a small synthesizer, without a computer.
+
 ## Credits and licence
 
 MIT, see [LICENSE](LICENSE); [three.js](https://threejs.org), in `page/vendor`, is MIT too. The bongos on the page were drawn after two photos on
